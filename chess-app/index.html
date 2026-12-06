@@ -908,6 +908,24 @@
       justify-content: center;
     }
 
+    .remorse-badge {
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      z-index: 2;
+      width: 1.1rem;
+      height: 1.1rem;
+      border-radius: 50%;
+      background-color: #c0392b;
+      color: #fff;
+      font-size: 0.65rem;
+      font-weight: 700;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
     .turn-log {
       width: min(100%, 480px);
       color: var(--text-muted);
@@ -1141,6 +1159,31 @@
       </ul>
     </div>
 
+    <div class="rules-panel" id="rules-remorse" hidden>
+      <h2>How Remorse Chess Works</h2>
+      <ul>
+        <li>Normal chess rules apply.</li>
+        <li>Whenever a piece captures another piece, it gains Remorse and cannot capture again until the debuff is removed.</li>
+        <li>A piece loses Remorse when it ends two consecutive turns of its controller adjacent (orthogonally or diagonally) to a friendly Bishop.</li>
+        <li>At the end of each of your turns, every Remorse piece next to one of your Bishops counts that turn. If a Remorse piece is not next to a friendly Bishop at the end of one of your turns, its count resets.</li>
+        <li>Pieces with Remorse show a red <strong>R</strong> badge, and the move log reports when one is resting beside a Bishop or recovers.</li>
+        <li>A piece with Remorse can still move and be captured normally, but it cannot capture and does not give check.</li>
+      </ul>
+    </div>
+
+    <div class="rules-panel" id="rules-promotion" hidden>
+      <h2>How Promotion Chess Works</h2>
+      <ul>
+        <li>Both players start with the normal setup, except every piece is a Pawn.</li>
+        <li>Whenever one of your pieces captures, it is automatically promoted one step along this chain: Pawn &rarr; Knight &rarr; Bishop &rarr; Rook &rarr; Queen &rarr; King.</li>
+        <li>A Pawn that reaches the far rank without capturing still promotes as in normal chess.</li>
+        <li>There is no check or checkmate. Kings can be captured, and losing a King does not end the game.</li>
+        <li>You win immediately when one of your Kings captures any piece.</li>
+        <li>In Sync mode, if both players capture with a King on the same turn, the game is a draw.</li>
+        <li>If only bishops remain and no two opposing bishops share a square color, the game is a draw because no captures (and therefore no Kings) are possible.</li>
+      </ul>
+    </div>
+
     <div class="rules-panel" id="rules-crazyhouse" hidden>
       <h2>How Crazyhouse Works</h2>
       <ul>
@@ -1362,7 +1405,10 @@
     const FOUR_BACK_BLACK = ['r', 'n', 'b', 'k', 'q', 'b', 'n', 'r'];
     const FILES = 'abcdefgh';
     const BACK_RANK = ['r', 'n', 'b', 'q', 'k', 'b', 'n', 'r'];
+    // Promotion Chess: each capture upgrades the capturing piece one step.
+    const PROMOTION_CAPTURE_CHAIN = { p: 'n', n: 'b', b: 'r', r: 'q', q: 'k' };
     const TICK_MS = 450;
+    const RECONNECT_GRACE_MS = 90000;
     const PEER_PREFIX = 'syncchess-';
     const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     const GAME_GROUPS = [
@@ -1371,7 +1417,8 @@
         { id: 'fourteam2', name: '4P Teams (2P)' }, { id: 'atomic', name: 'Atomic' },
         { id: 'chess', name: 'Chess' }, { id: 'crazyhouse', name: 'Crazyhouse' },
         { id: 'dark', name: 'Dark Chess' }, { id: 'duck', name: 'Duck Chess' },
-        { id: 'memory', name: 'Memory Chess' }, { id: 'sync', name: 'Sync Chess' }
+        { id: 'memory', name: 'Memory Chess' }, { id: 'promotion', name: 'Promotion Chess' },
+        { id: 'remorse', name: 'Remorse Chess' }, { id: 'sync', name: 'Sync Chess' }
       ] },
       { name: 'Other Games', games: [
         { id: 'amazons', name: 'Amazons' }, { id: 'cats', name: 'Cats and Dogs' },
@@ -1401,6 +1448,8 @@
       crazyhouse: document.getElementById('rules-crazyhouse'),
       duck: document.getElementById('rules-duck'),
       memory: document.getElementById('rules-memory'),
+      promotion: document.getElementById('rules-promotion'),
+      remorse: document.getElementById('rules-remorse'),
       dark: document.getElementById('rules-dark'),
       kinghill: document.getElementById('rules-kinghill'),
       sync: document.getElementById('rules-sync'),
@@ -1502,6 +1551,39 @@
     let hostStateRetryTimer = null;
     let guestMoveSeq = 0;
     let lastGuestMoveSeq = 0;
+    let twoPlayerRoomCode = null;
+    let twoPlayerResumeToken = null;
+    let reconnectExpiryTimer = null;
+    const RECONNECT_STORAGE_KEY = 'syncchess-reconnect';
+
+    function saveReconnectSession(code, token, kind = null) {
+      if (!code || !token) return;
+      try {
+        const existing = getReconnectSession();
+        const savedKind = kind || (existing && existing.code === code ? existing.kind : null) || null;
+        sessionStorage.setItem(RECONNECT_STORAGE_KEY, JSON.stringify({ code, token, kind: savedKind }));
+      } catch (_) {}
+    }
+
+    function getReconnectSession(code = null) {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(RECONNECT_STORAGE_KEY) || 'null');
+        if (!saved || !saved.code || !saved.token) return null;
+        if (code && saved.code !== code) return null;
+        return saved;
+      } catch (_) { return null; }
+    }
+
+    function getReconnectToken(code) {
+      const saved = getReconnectSession(code);
+      return saved ? saved.token : null;
+    }
+
+    function clearReconnectTimers(network) {
+      if (!network || !network.reconnectTimers) return;
+      for (const timer of network.reconnectTimers.values()) clearTimeout(timer);
+      network.reconnectTimers.clear();
+    }
     const HOST_STATE_RETRY_MS = 2000;
     let pending = { w: null, b: null };
     let choosingPromotion = false;
@@ -1546,6 +1628,8 @@
     const isSimultaneous = () => gameKind === 'sync' || simultaneousMode;
     const isDark = () => gameKind === 'dark';
     const isMemory = () => gameKind === 'memory' || memoryMode;
+    const isPromotion = () => gameKind === 'promotion';
+    const isRemorse = () => gameKind === 'remorse';
     const isCrazyhouse = () => gameKind === 'crazyhouse';
     const isDuck = () => gameKind === 'duck';
     const isAtomic = () => gameKind === 'atomic';
@@ -1731,7 +1815,7 @@
 
     function positionKey(g = game, board = g.board) {
       const pieces = board.map(row => row.map(piece => piece
-        ? `${piece.c}${piece.t}${piece.promoted ? '+' : ''}${piece.delayed ? '!' : ''}${piece.duckOwner || ''}`
+        ? `${piece.c}${piece.t}${piece.promoted ? '+' : ''}${piece.delayed ? '!' : ''}${piece.remorse ? '~' : ''}${piece.remorse ? (piece.remorseTurns || 0) : ''}${piece.duckOwner || ''}`
         : '.').join('')).join('/');
       if (isFour()) {
         return JSON.stringify([pieces, g.turn, g.states, g.castling, g.enPassant]);
@@ -1792,6 +1876,13 @@
       } else if (isPferde()) {
         board[7][0] = makePiece('n', 'w');
         board[0][7] = makePiece('n', 'b');
+      } else if (isPromotion()) {
+        for (let c = 0; c < 8; c++) {
+          board[0][c] = makePiece('p', 'b');
+          board[1][c] = makePiece('p', 'b');
+          board[6][c] = makePiece('p', 'w');
+          board[7][c] = makePiece('p', 'w');
+        }
       } else {
         for (let c = 0; c < 8; c++) {
           board[0][c] = makePiece(BACK_RANK[c], 'b');
@@ -1802,7 +1893,9 @@
       }
       game = {
         board,
-        castling: { wK: true, wQ: true, bK: true, bQ: true },
+        castling: isPromotion()
+          ? { wK: false, wQ: false, bK: false, bQ: false }
+          : { wK: true, wQ: true, bK: true, bQ: true },
         enPassant: [],
         lastMoves: [],
         captured: { w: [], b: [] },
@@ -1843,7 +1936,11 @@
           ? (localMode
             ? 'White moves first. Pass the device between turns so each player only sees their own squares.'
             : `You are ${SIDE[myColor]}. ${SIDE[game.turn]} moves first.`)
-          : (localMode
+          : isPromotion()
+            ? (localMode
+              ? 'Every piece starts as a Pawn. Captures promote you up the chain; a King that captures wins.'
+              : `You are ${SIDE[myColor]}. Captures promote your pieces; get a King and win by capturing.`)
+            : (localMode
             ? (gameKind === 'chess' && botSeats.size === 2
               ? 'Both sides are bots. Sit back and watch.'
               : gameKind === 'chess' && botSeats.size === 1
@@ -2635,6 +2732,7 @@
 
     function nrHandleClientMessage(network, connection, message) {
       if (!network || !message) return;
+      if (message.roomCode && message.resumeToken) saveReconnectSession(message.roomCode, message.resumeToken, 'norepeats');
       network.connection = connection;
       setGameKind('norepeats');
       if (message.type === 'nr-lobby-state') {
@@ -2687,7 +2785,12 @@
     function nrBroadcast(message) {
       if (!noRepeatsNetwork || noRepeatsNetwork.role !== 'host') return;
       for (const [playerId, connection] of noRepeatsNetwork.connections) {
-        if (connection && connection.open) connection.send({ ...message, playerId });
+        if (connection && connection.open) {
+          const payload = { ...message, playerId };
+          const token = noRepeatsNetwork.resumeTokens.get(playerId);
+          if (token) { payload.roomCode = noRepeatsNetwork.code; payload.resumeToken = token; }
+          connection.send(payload);
+        }
       }
       for (const connection of noRepeatsNetwork.spectators.values()) {
         if (connection && connection.open) connection.send({ ...message, spectator: true });
@@ -2718,7 +2821,9 @@
     function nrBroadcastLobby() {
       if (!noRepeatsNetwork || noRepeatsNetwork.role !== 'host') return;
       for (const [playerId, connection] of noRepeatsNetwork.connections) {
-        if (connection && connection.open) connection.send(nrLobbyState(playerId));
+        if (connection && connection.open) {
+          connection.send({ ...nrLobbyState(playerId), roomCode: noRepeatsNetwork.code, resumeToken: noRepeatsNetwork.resumeTokens.get(playerId) });
+        }
       }
       for (const connection of noRepeatsNetwork.spectators.values()) {
         if (connection && connection.open) connection.send(nrLobbyState(null, true));
@@ -2767,14 +2872,14 @@
       if (noRepeatsNetwork !== network || network.connections.get(playerId) !== connection) return;
       if (network.started) {
         if (game && game.players.some(player => player.id === playerId)) {
-          connection.send({ type: 'nr-start', playerId, state: nrPublicState() });
+          connection.send({ type: 'nr-start', playerId, state: nrPublicState(), roomCode: network.code, resumeToken: network.resumeTokens.get(playerId) });
         } else {
           network.connections.delete(playerId);
           network.roster = network.roster.filter(player => player.id !== playerId);
           nrOfferSpectator(connection);
         }
       } else {
-        connection.send(nrLobbyState(playerId));
+        connection.send({ ...nrLobbyState(playerId), roomCode: network.code, resumeToken: network.resumeTokens.get(playerId) });
         nrBroadcastLobby();
       }
     }
@@ -2785,7 +2890,8 @@
       spectatorMode = false;
       const network = noRepeatsNetwork = {
         role: 'host', playerId: 'p0', code: randomCode(), allowSpectators: false, started: false,
-        roster: [{ id: 'p0', name: 'Host' }], connections: new Map(), spectators: new Map()
+        roster: [{ id: 'p0', name: 'Host' }], connections: new Map(), spectators: new Map(),
+        resumeTokens: new Map(), reconnectTimers: new Map()
       };
       const p = new Peer(PEER_PREFIX + network.code);
       peer = p;
@@ -2796,6 +2902,32 @@
       });
       p.on('connection', connection => {
         if (noRepeatsNetwork !== network) return;
+        const resume = [...network.resumeTokens].find(([, token]) => token === connection.metadata?.resumeToken);
+        if (resume && network.roster.some(player => player.id === resume[0])) {
+          const playerId = resume[0];
+          clearTimeout(network.reconnectTimers.get(playerId)); network.reconnectTimers.delete(playerId);
+          const previous = network.connections.get(playerId);
+          if (previous && previous !== connection) {
+            network.connections.delete(playerId);
+            if (previous.open) previous.close();
+          }
+          network.connections.set(playerId, connection);
+          connection.on('data', message => nrHandleHostMessage(network, playerId, connection, message));
+          connection.on('open', () => nrWelcomeHostPlayer(network, playerId, connection));
+          if (connection.open) nrWelcomeHostPlayer(network, playerId, connection);
+          connection.on('close', () => {
+            if (network.connections.get(playerId) !== connection) return;
+            network.connections.delete(playerId);
+            const waitingGame = game;
+            const timer = setTimeout(() => {
+              if (noRepeatsNetwork === network && game === waitingGame && !network.connections.has(playerId) && game && phase !== 'over') {
+                network.resumeTokens.delete(playerId); nrApplyAction(playerId, { type: 'resign' }); nrBroadcastState();
+              }
+            }, RECONNECT_GRACE_MS);
+            network.reconnectTimers.set(playerId, timer);
+          });
+          return;
+        }
         if (network.started || network.roster.length >= 8) {
           nrOfferSpectator(connection);
           return;
@@ -2806,6 +2938,7 @@
         while (used.has(`p${seat}`) && seat < 8) seat++;
         if (seat >= 8) { nrOfferSpectator(connection); return; }
         const playerId = `p${seat}`;
+        network.resumeTokens.set(playerId, `${randomCode()}${randomCode()}`);
         const player = { id: playerId, name: `Player ${seat + 1}` };
         network.roster.push(player);
         network.connections.set(playerId, connection);
@@ -2825,8 +2958,13 @@
             network.roster = network.roster.filter(candidate => candidate.id !== playerId);
             nrBroadcastLobby();
           } else if (game && phase !== 'over') {
-            nrApplyAction(playerId, { type: 'resign' });
-            nrBroadcastState();
+            const waitingGame = game;
+            const timer = setTimeout(() => {
+              if (noRepeatsNetwork === network && game === waitingGame && !network.connections.has(playerId) && game && phase !== 'over') {
+                network.resumeTokens.delete(playerId); nrApplyAction(playerId, { type: 'resign' }); nrBroadcastState();
+              }
+            }, RECONNECT_GRACE_MS);
+            network.reconnectTimers.set(playerId, timer);
           }
         });
         render(); updateStatus();
@@ -2851,7 +2989,9 @@
       const p = new Peer();
       peer = p;
       p.on('open', () => {
-        const connection = p.connect(PEER_PREFIX + code, { reliable: true });
+        const options = { reliable: true }, token = getReconnectToken(code);
+        if (token) options.metadata = { resumeToken: token };
+        const connection = p.connect(PEER_PREFIX + code, options);
         network.connection = connection;
         connection.on('data', message => {
           if (!message) return;
@@ -2867,8 +3007,7 @@
         connection.on('close', () => {
           if (noRepeatsNetwork !== network) return;
           if (network.role === 'client' && game && phase !== 'over') {
-            game.result = 'Host Disconnected'; game.nrPhase = 'over'; phase = 'over';
-            game.logLines.push(game.result); render(); updateStatus();
+            setStatus('Connection interrupted. Rejoin with the same game code within 90 seconds to resume.', true);
           } else if (network.role === 'joining') {
             setStatus('Could Not Connect - Try Again', true);
           }
@@ -3302,7 +3441,7 @@
     function heartsBroadcastLobby() {
       if (!heartsNetwork || heartsNetwork.role !== 'host') return;
       for (const [playerId, connection] of heartsNetwork.connections) {
-        if (connection && connection.open) connection.send(heartsLobbyState(playerId));
+        if (connection && connection.open) connection.send({ ...heartsLobbyState(playerId), roomCode: heartsNetwork.code, resumeToken: heartsNetwork.resumeTokens.get(playerId) });
       }
       heartsRender(); heartsUpdateStatus();
     }
@@ -3329,7 +3468,7 @@
     function heartsBroadcastState() {
       if (!game || !heartsNetwork || heartsNetwork.role !== 'host') return;
       for (const [playerId, connection] of heartsNetwork.connections) {
-        if (connection && connection.open) connection.send({ type: 'hearts-state', playerId, state: heartsPublicState(playerId) });
+        if (connection && connection.open) connection.send({ type: 'hearts-state', playerId, state: heartsPublicState(playerId), roomCode: heartsNetwork.code, resumeToken: heartsNetwork.resumeTokens.get(playerId) });
       }
       for (const connection of heartsNetwork.spectators) {
         if (connection && connection.open) connection.send({ type: 'hearts-state', spectator: true, state: heartsPublicState(null, true) });
@@ -3338,6 +3477,7 @@
 
     function heartsHandleClientMessage(network, connection, message) {
       if (!network || !message) return;
+      if (message.roomCode && message.resumeToken) saveReconnectSession(message.roomCode, message.resumeToken, 'hearts');
       network.connection = connection;
       setGameKind('hearts');
       if (message.type === 'hearts-lobby') {
@@ -3394,7 +3534,8 @@
       heartsAllowSpectatorsEl.checked = false;
       const network = heartsNetwork = {
         role: 'host', playerId: 'p0', code: randomCode(), allowSpectators: false,
-        started: false, roster: [{ id: 'p0', name: 'Host' }], connections: new Map(), spectators: new Set()
+        started: false, roster: [{ id: 'p0', name: 'Host' }], connections: new Map(), spectators: new Set(),
+        resumeTokens: new Map(), reconnectTimers: new Map()
       };
       const peerConnection = new Peer(PEER_PREFIX + network.code);
       peer = peerConnection;
@@ -3404,12 +3545,42 @@
       });
       peerConnection.on('connection', connection => {
         if (heartsNetwork !== network) return;
+        const resume = [...network.resumeTokens].find(([, token]) => token === connection.metadata?.resumeToken);
+        if (resume && network.roster.some(player => player.id === resume[0])) {
+          const playerId = resume[0];
+          clearTimeout(network.reconnectTimers.get(playerId)); network.reconnectTimers.delete(playerId);
+          const previous = network.connections.get(playerId);
+          if (previous && previous !== connection) {
+            network.connections.delete(playerId);
+            if (previous.open) previous.close();
+          }
+          network.connections.set(playerId, connection);
+          connection.on('data', message => heartsHandleHostMessage(network, playerId, connection, message));
+          const welcomeResume = () => {
+            if (network.connections.get(playerId) !== connection || !game) return;
+            connection.send({ type: 'hearts-start', playerId, state: heartsPublicState(playerId), roomCode: network.code, resumeToken: network.resumeTokens.get(playerId) });
+          };
+          connection.on('open', welcomeResume); if (connection.open) welcomeResume();
+          connection.on('close', () => {
+            if (network.connections.get(playerId) !== connection) return;
+            network.connections.delete(playerId);
+            const waitingGame = game;
+            const timer = setTimeout(() => {
+              if (heartsNetwork === network && game === waitingGame && !network.connections.has(playerId) && game && game.phase !== 'over') {
+                network.resumeTokens.delete(playerId); heartsApplyAction(playerId, { type: 'resign' }); heartsBroadcastState();
+              }
+            }, RECONNECT_GRACE_MS);
+            network.reconnectTimers.set(playerId, timer);
+          });
+          return;
+        }
         if (network.started || network.roster.length >= 4) { heartsOfferSpectator(connection); return; }
         const usedSeats = new Set(network.roster.map(candidate => candidate.id));
         let seat = 1;
         while (usedSeats.has(`p${seat}`) && seat < 4) seat++;
         if (seat >= 4) { heartsOfferSpectator(connection); return; }
         const player = { id: `p${seat}`, name: `Player ${seat + 1}` };
+        network.resumeTokens.set(player.id, `${randomCode()}${randomCode()}`);
         network.roster.push(player); network.connections.set(player.id, connection);
         connection.on('data', message => heartsHandleHostMessage(network, player.id, connection, message));
         let welcomed = false;
@@ -3418,10 +3589,10 @@
           welcomed = true;
           if (network.started) {
             const startedPlayer = game && game.players.some(candidate => candidate.id === player.id);
-            if (startedPlayer) connection.send({ type: 'hearts-start', playerId: player.id, state: heartsPublicState(player.id) });
+            if (startedPlayer) connection.send({ type: 'hearts-start', playerId: player.id, state: heartsPublicState(player.id), roomCode: network.code, resumeToken: network.resumeTokens.get(player.id) });
             else heartsOfferSpectator(connection);
           } else {
-            connection.send(heartsLobbyState(player.id)); heartsBroadcastLobby();
+            connection.send({ ...heartsLobbyState(player.id), roomCode: network.code, resumeToken: network.resumeTokens.get(player.id) }); heartsBroadcastLobby();
           }
         };
         connection.on('open', welcome);
@@ -3430,7 +3601,15 @@
           if (heartsNetwork !== network || network.connections.get(player.id) !== connection) return;
           network.connections.delete(player.id);
           if (!network.started) { network.roster = network.roster.filter(candidate => candidate.id !== player.id); heartsBroadcastLobby(); }
-          else if (game && game.phase !== 'over') { heartsApplyAction(player.id, { type: 'resign' }); heartsBroadcastState(); }
+          else if (game && game.phase !== 'over') {
+            const waitingGame = game;
+            const timer = setTimeout(() => {
+              if (heartsNetwork === network && game === waitingGame && !network.connections.has(player.id) && game && game.phase !== 'over') {
+                network.resumeTokens.delete(player.id); heartsApplyAction(player.id, { type: 'resign' }); heartsBroadcastState();
+              }
+            }, RECONNECT_GRACE_MS);
+            network.reconnectTimers.set(player.id, timer);
+          }
         });
         heartsRender(); heartsUpdateStatus();
       });
@@ -3450,7 +3629,9 @@
       setStatus('Joining Hearts...');
       const p = new Peer(); peer = p;
       p.on('open', () => {
-        const connection = p.connect(PEER_PREFIX + code, { reliable: true }); network.connection = connection;
+        const options = { reliable: true }, token = getReconnectToken(code);
+        if (token) options.metadata = { resumeToken: token };
+        const connection = p.connect(PEER_PREFIX + code, options); network.connection = connection;
         connection.on('data', message => {
           if (message.type === 'hearts-spectator-offer') {
             if (confirm('This game is full. Would you like to spectate?')) connection.send({ type: 'hearts-spectator-accept' });
@@ -3461,7 +3642,7 @@
         });
         connection.on('close', () => {
           if (heartsNetwork !== network) return;
-          if (network.role === 'client' && game && game.phase !== 'over') { game.phase = 'over'; phase = 'over'; game.result = 'Host Disconnected'; heartsRender(); heartsUpdateStatus(); }
+          if (network.role === 'client' && game && game.phase !== 'over') setStatus('Connection interrupted. Rejoin with the same game code within 90 seconds to resume.', true);
         });
       });
       p.on('error', error => {
@@ -5489,17 +5670,17 @@
       const pawnRow = byColor === 'w' ? r + 1 : r - 1;
       for (const dc of [-1, 1]) {
         const p = inBounds(pawnRow, c + dc) && board[pawnRow][c + dc];
-        if (p && p.c === byColor && p.t === 'p') return true;
+        if (p && p.c === byColor && p.t === 'p' && !p.remorse) return true;
       }
       for (const [dr, dc] of [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]]) {
         const p = inBounds(r + dr, c + dc) && board[r + dr][c + dc];
-        if (p && p.c === byColor && p.t === 'n') return true;
+        if (p && p.c === byColor && p.t === 'n' && !p.remorse) return true;
       }
       for (let dr = -1; dr <= 1; dr++) {
         for (let dc = -1; dc <= 1; dc++) {
           if (!dr && !dc) continue;
           const p = inBounds(r + dr, c + dc) && board[r + dr][c + dc];
-          if (p && p.c === byColor && p.t === 'k') return true;
+          if (p && p.c === byColor && p.t === 'k' && !p.remorse) return true;
         }
       }
       const rays = [
@@ -5512,7 +5693,7 @@
           while (inBounds(rr, cc)) {
             const p = board[rr][cc];
             if (p) {
-              if (p.c === byColor && types.includes(p.t)) return true;
+              if (p.c === byColor && !p.remorse && types.includes(p.t)) return true;
               break;
             }
             rr += dr;
@@ -5570,7 +5751,7 @@
           const tr = r + dr, tc = c + dc;
           if (inBounds(tr, tc) && (!board[tr][tc] || (board[tr][tc].t !== 'd' && board[tr][tc].c !== piece.c))) add(tr, tc);
         }
-        if (piece.t === 'k') {
+        if (piece.t === 'k' && !isPromotion()) {
           const home = piece.c === 'w' ? 7 : 0;
           const enemy = opponent(piece.c);
           const safe = sq => !strictCheck || !isAttacked(board, home, sq, enemy);
@@ -5652,11 +5833,64 @@
       return destroyed;
     }
 
+    // Remorse Chess: a piece that has captured cannot make capture moves until
+    // it has rested next to a friendly bishop for two of its controller's turns.
+    function moveCapturesPiece(board, move) {
+      if (!move) return false;
+      if (move.enPassant) return true;
+      return !!(inBounds(move.tr, move.tc) && board[move.tr][move.tc]);
+    }
+
+    function friendlyBishopAdjacent(board, r, c, color) {
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (!dr && !dc) continue;
+          const rr = r + dr, cc = c + dc;
+          if (!inBounds(rr, cc)) continue;
+          const piece = board[rr][cc];
+          if (piece && piece.c === color && piece.t === 'b') return true;
+        }
+      }
+      return false;
+    }
+
+    // Runs at the end of one player's turn. Returns log lines for changes.
+    function applyRemorseUpkeep(color) {
+      const notes = [];
+      if (!isRemorse() || !game) return notes;
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const piece = game.board[r][c];
+          if (!piece || piece.c !== color || !piece.remorse) continue;
+          if (friendlyBishopAdjacent(game.board, r, c, color)) {
+            piece.remorseTurns = (piece.remorseTurns || 0) + 1;
+            if (piece.remorseTurns >= 2) {
+              piece.remorse = false;
+              piece.remorseTurns = 0;
+              notes.push(`${SIDE[color]}'s ${NAMES[piece.t]} recovered from Remorse.`);
+            } else {
+              notes.push(`${SIDE[color]}'s ${NAMES[piece.t]} rested beside a Bishop (1 of 2 turns).`);
+            }
+          } else {
+            piece.remorseTurns = 0;
+          }
+        }
+      }
+      return notes;
+    }
+
     function legalMoves(g, r, c) {
       if (isAmazons()) return variantRayMoves(g.board, r, c, true);
       if (isPferde()) return variantRayMoves(g.board, r, c, false);
-      const color = g.board[r][c].c;
-      const moves = pseudoMoves(g, r, c, !isDark());
+      const piece = g.board[r][c];
+      const color = piece.c;
+      let moves = pseudoMoves(g, r, c, !isDark());
+      if (isRemorse() && piece.remorse) {
+        moves = moves.filter(move => !moveCapturesPiece(g.board, move));
+      }
+      // Promotion Chess has no check or checkmate: Kings may be captured, so a
+      // move is never illegal merely because it leaves a King attacked.
+      if (isPromotion()) return moves;
       if (isDark()) return moves;
       if (isDuck()) return moves.filter(move => duckMoveLeavesKingSafe(move, color, g.board));
       return moves.filter(m => {
@@ -5881,6 +6115,7 @@
       const capturers = new Set();
       const captured = [];
       const captureCenters = [];
+      const kingCaptures = new Set();
       const movers = [];
       const selectedDuckSquares = isDuck() ? selections.map(sel => sel.duckTo).filter(Boolean) : [];
 
@@ -5931,6 +6166,20 @@
       const capture = (attacker, victim, center) => {
         capturers.add(attacker.piece);
         captured.push(victim);
+        if (isPromotion()) {
+          if (attacker.piece.t === 'k') {
+            kingCaptures.add(attacker.color);
+            events.push(`${SIDE[attacker.color]}'s King captured a piece and wins.`);
+          } else if (PROMOTION_CAPTURE_CHAIN[attacker.piece.t]) {
+            const from = attacker.piece.t;
+            attacker.piece.t = PROMOTION_CAPTURE_CHAIN[from];
+            events.push(`${SIDE[attacker.color]}'s ${NAMES[from]} captured and was promoted to a ${NAMES[attacker.piece.t]}.`);
+          }
+        }
+        if (isRemorse()) {
+          attacker.piece.remorse = true;
+          attacker.piece.remorseTurns = 0;
+        }
         if (isAtomic()) captureCenters.push(center);
       };
       const place = (m, sq) => {
@@ -5952,7 +6201,7 @@
         removeMover(mb);
         applyDuckMoves(board, selections);
         frames.push(cloneBoard(board));
-        return { board, frames, events, capturers, captured, enPassant: [] };
+        return { board, frames, events, capturers, captured, kingCaptures, enPassant: [] };
       }
 
       for (let tick = 0; tick < 16; tick++) {
@@ -6016,12 +6265,13 @@
               victim.alive = false;
               victim.done = true;
             }
+            const fromType = m.piece.t;
             capture(m, target, sq);
             if (isFinal(m)) {
-              events.push(`${label(m)} captured ${pieceLabel(target)} on ${squareName(sq)}.`);
+              events.push(`${SIDE[m.color]}'s ${NAMES[fromType]} captured ${pieceLabel(target)} on ${squareName(sq)}.`);
               place(m, sq);
             } else {
-              events.push(`${pieceLabel(target)} intercepted ${label(m)} on ${squareName(sq)}: the ${NAMES[target.t]} is taken and the ${NAMES[m.piece.t]} stops there.`);
+              events.push(`${pieceLabel(target)} intercepted ${SIDE[m.color]}'s ${NAMES[fromType]} on ${squareName(sq)}: the ${NAMES[target.t]} is taken and the ${NAMES[fromType]} stops there.`);
               place(m, sq);
               m.done = true;
             }
@@ -6042,8 +6292,9 @@
                 vm.alive = false;
                 vm.done = true;
               }
+              const fromType = m.piece.t;
               capture(m, v, [vr, vc]);
-              events.push(`${label(m)} captured ${pieceLabel(v)} en passant.`);
+              events.push(`${SIDE[m.color]}'s ${NAMES[fromType]} captured ${pieceLabel(v)} en passant.`);
             } else {
               events.push(`${label(m)} missed: the en passant target already moved.`);
             }
@@ -6086,7 +6337,7 @@
         frames.push(cloneBoard(board));
       }
 
-      return { board, frames, events, capturers, captured, enPassant };
+      return { board, frames, events, capturers, captured, kingCaptures, enPassant };
     }
 
     function setStatus(text, isError = false) {
@@ -6254,7 +6505,7 @@
       }
       if (!isSimultaneous()) {
         if (phase === 'select') {
-          const check = !isDark() && inCheck(game.board, game.turn) ? ' (Check)' : '';
+          const check = !isDark() && !isPromotion() && inCheck(game.board, game.turn) ? ' (Check)' : '';
           const tally = isThreeCheck() ? ` · Checks W${game.checks.w} B${game.checks.b}` : '';
           if (localMode) setStatus(`${SIDE[game.turn]}${botSeats.has(game.turn) ? ' (Bot)' : ''} to Move${check}${tally}`);
           else if (game.turn === myColor) setStatus(`Your Move${check}${tally}`);
@@ -6269,7 +6520,7 @@
         if (pending[myColor]) {
           setStatus('Waiting for Opponent...');
         } else {
-          const check = inCheck(game.board, myColor) ? ' (Check)' : '';
+          const check = !isPromotion() && inCheck(game.board, myColor) ? ' (Check)' : '';
           const ready = pending[opp] && !localMode ? ' - Opponent Ready' : '';
           setStatus(`${SIDE[myColor]}: Choose a Move${check}${ready}`);
         }
@@ -6374,8 +6625,12 @@
           const moving = game.board[move.fr][move.fc];
           selected = null;
           if (moving.t === 'p' && (move.tr === 0 || move.tr === 7)) {
-            render();
-            askPromotion(move);
+            if (isPromotion() && moveCapturesPiece(game.board, move)) {
+              lockIn(move, 'n');
+            } else {
+              render();
+              askPromotion(move);
+            }
           } else if (isDuck()) {
             selectedDuckMove = { move, promo: 'q' };
             setStatus('Choose a vacant square for the duck.');
@@ -6770,7 +7025,16 @@
       }
 
       game.board = actualMove ? applySingleMove(before, actualMove) : cloneBoard(before);
-      if (actualMove && fromType === 'p' && (actualMove.tr === 0 || actualMove.tr === 7)) {
+      if (isPromotion() && capturedSomething) {
+        if (fromType === 'k') {
+          game.result = `${currentGame().name} - ${SIDE[moving.c]} Wins (King Capture)`;
+        } else if (PROMOTION_CAPTURE_CHAIN[fromType]) {
+          const promotedType = PROMOTION_CAPTURE_CHAIN[fromType];
+          moving.t = promotedType;
+          if (!quiet) lines.push(`${SIDE[moving.c]}'s ${NAMES[fromType]} captured and was promoted to a ${NAMES[promotedType]}.`);
+        }
+      }
+      if (actualMove && moving.t === 'p' && (actualMove.tr === 0 || actualMove.tr === 7)) {
         moving.t = actualMove.promo || 'q';
         if (isCrazyhouse()) moving.promoted = true;
         if (!quiet) lines.push(`${SIDE[moving.c]}'s Pawn promoted to a ${NAMES[moving.t]}.`);
@@ -6783,6 +7047,11 @@
         if (!quiet && destroyed.length) {
           lines.push(`Explosion destroyed ${destroyed.map(p => `${SIDE[p.c]}'s ${NAMES[p.t]}`).join(', ')}.`);
         }
+      }
+
+      if (isRemorse() && capturedSomething) {
+        moving.remorse = true;
+        moving.remorseTurns = 0;
       }
 
       playMoveSound(capturedSomething && !quiet);
@@ -6813,6 +7082,7 @@
       game.turn = opponent(moving.c);
       darkView = moving.c;
       addIncrement(moving.c);
+      const remorseNotes = isRemorse() ? applyRemorseUpkeep(moving.c) : [];
 
       if (isKingHill()) {
         const king = findKing(board, moving.c);
@@ -6821,7 +7091,7 @@
         }
       }
 
-      const checked = !isDark() && inCheck(board, game.turn);
+      const checked = !isDark() && !isPromotion() && inCheck(board, game.turn);
       let gaveCheck = false;
       if (isThreeCheck() && checked) {
         game.checks[moving.c]++;
@@ -6836,6 +7106,7 @@
 
       phase = game.result ? 'over' : 'select';
       if (gaveCheck) lines.push(`${SIDE[moving.c]} has given check ${game.checks[moving.c]} of 3.`);
+      if (remorseNotes.length) lines.push(...remorseNotes);
       if (game.result) lines.push(game.result);
       else if (!quiet && checked && !gaveCheck) lines.push(`${SIDE[game.turn]} is in check.`);
       else if (!quiet && !isDark() && localMode) lines.push(`${SIDE[game.turn]} to move.`);
@@ -6910,7 +7181,39 @@
       setTimeout(step, TICK_MS);
     }
 
+    // Promotion Chess draw: once only bishops remain and no opposing bishops
+    // share a square color, bishops can never reach each other, so no further
+    // captures (and therefore no Kings) are possible.
+    function promotionBishopDraw(board) {
+      const bishops = [];
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = board[r][c];
+          if (!p) continue;
+          if (p.t === 'k') return false;
+          if (p.t !== 'b') return false;
+          bishops.push({ color: p.c, shade: (r + c) % 2 });
+        }
+      }
+      if (!bishops.length) return false;
+      for (let i = 0; i < bishops.length; i++) {
+        for (let j = i + 1; j < bishops.length; j++) {
+          if (bishops[i].color !== bishops[j].color && bishops[i].shade === bishops[j].shade) return false;
+        }
+      }
+      return true;
+    }
+
+    function promotionPositionResult(board) {
+      if (isThreefoldRepetition(board)) return 'Threefold Repetition - Draw';
+      if (promotionBishopDraw(board)) return 'Only Opposite Bishops Left - Draw';
+      const g = { ...game, board };
+      if (!hasAnyLegalMove(g, 'w') || !hasAnyLegalMove(g, 'b')) return 'Stalemate - Draw';
+      return null;
+    }
+
     function positionResult(board) {
+      if (isPromotion()) return promotionPositionResult(board);
       const kings = { w: findKing(board, 'w'), b: findKing(board, 'b') };
       if (!kings.w || !kings.b) {
         const atomic = isAtomic();
@@ -6944,7 +7247,17 @@
       game.enPassant = result.enPassant;
       playMoveSound(result.captured.length > 0);
 
-      const lines = [notation, ...result.events];
+      const remorseNotes = isRemorse()
+        ? [...applyRemorseUpkeep('w'), ...applyRemorseUpkeep('b')]
+        : [];
+      const lines = [notation, ...result.events, ...remorseNotes];
+      if (isPromotion() && result.kingCaptures && result.kingCaptures.size) {
+        const capturers = [...result.kingCaptures];
+        game.result = capturers.length > 1
+          ? `${currentGame().name} - Both Kings Captured - Draw`
+          : `${currentGame().name} - ${SIDE[capturers[0]]} Wins (King Capture)`;
+        lines.push(game.result);
+      }
       for (const color of ['w', 'b']) {
         const king = findKing(board, color);
         if (isKingHill() && king && king[0] >= 3 && king[0] <= 4 && king[1] >= 3 && king[1] <= 4) {
@@ -7099,7 +7412,7 @@
         : new Set();
       const amazonTargets = isAmazons() && selected && selected.amazonMove
         ? new Set(selected.shots.map(([r, c]) => r * 8 + c)) : new Set();
-      const checked = dark ? [] : ['w', 'b'].filter(c => inCheck(board, c)).map(c => findKing(board, c));
+      const checked = dark || isPromotion() ? [] : ['w', 'b'].filter(c => inCheck(board, c)).map(c => findKing(board, c));
       const hideMoves = phase === 'select';
       const flip = myColor === 'b' && !localMode;
       for (let vr = 0; vr < 8; vr++) {
@@ -7130,6 +7443,13 @@
               badge.className = 'delayed-badge';
               badge.textContent = 'D';
               badge.title = 'Delayed: moves after the opponent\'s piece this turn';
+              sq.appendChild(badge);
+            }
+            if (piece.remorse && hideMoves) {
+              const badge = document.createElement('span');
+              badge.className = 'remorse-badge';
+              badge.textContent = 'R';
+              badge.title = 'Remorse: cannot capture until it rests beside a friendly Bishop for 2 of your turns';
               sq.appendChild(badge);
             }
           }
@@ -7271,6 +7591,30 @@
         updateStatus();
         render();
       }
+    }
+
+    function applyResumeSnapshot(snapshot, version = null) {
+      if (!snapshot || !snapshot.game) return;
+      applySpectatorSnapshot(snapshot);
+      spectatorMode = false;
+      myColor = 'b';
+      if (fourNetwork && fourNetwork.role === 'spectator') fourNetwork = null;
+      if (Number.isInteger(version) && version > 0) {
+        lastAuthoritativeVersion = Math.max(lastAuthoritativeVersion, version);
+      }
+      clearAwaitingHostState();
+      selectedDrop = null;
+      selectedDuckMove = null;
+      choosingPromotion = false;
+      promoEl.hidden = true;
+      handoff = false;
+      handoffEl.hidden = true;
+      reviewBtnEl.hidden = true;
+      const last = game.history && game.history[game.history.length - 1];
+      if (last) setLog(last.lines);
+      updateStatus();
+      render();
+      startClockForTurn();
     }
 
     function applyAuthoritativeSnapshot(snapshot, version = null) {
@@ -7451,6 +7795,11 @@
       noRepeatsNetwork = null;
       const oldHeartsNetwork = heartsNetwork;
       heartsNetwork = null;
+      clearReconnectTimers(oldFourNetwork);
+      clearReconnectTimers(oldNoRepeatsNetwork);
+      clearReconnectTimers(oldHeartsNetwork);
+      clearTimeout(reconnectExpiryTimer);
+      reconnectExpiryTimer = null;
       heartsSelectedPass.clear();
       spectatorMode = false;
       clearTimeout(handoffTimer);
@@ -7485,9 +7834,10 @@
       for (const c of hostedSpectators) if (c && c.open) c.close();
       hostedSpectators = new Set();
       hostAllowsSpectators = false;
-      if (conn) conn.close();
-      if (peer) peer.destroy();
+      const oldConnection = conn;
       conn = null;
+      if (oldConnection && oldConnection.open) oldConnection.close();
+      if (peer) peer.destroy();
       peer = null;
       phase = null;
       game = null;
@@ -7514,23 +7864,43 @@
       if (conn !== c) return;
       conn = null;
       clearAwaitingHostState();
-      c.close();
-      if (game && phase !== 'over') {
-        animationToken++;
-        phase = 'over';
-        game.result = fourNetwork && fourNetwork.role === 'client'
-          ? (fourNetwork.ready ? 'Host Disconnected' : 'Lobby Connection Lost')
-          : 'Opponent Disconnected';
-        fourNetwork = null;
-        updateStatus();
+      if (c.open) c.close();
+      if (game && phase !== 'over' && !spectatorMode) {
+        if (game.clock) { syncClock(); setClockActive([]); }
+        setStatus('Connection interrupted. Rejoin with the same game code within 90 seconds to resume.', true);
         render();
+        if (myColor === 'w' && peer && !fourNetwork && !heartsNetwork && !noRepeatsNetwork) {
+          const waitingGame = game;
+          const waitingPeer = peer;
+          clearTimeout(reconnectExpiryTimer);
+          reconnectExpiryTimer = setTimeout(() => {
+            reconnectExpiryTimer = null;
+            if (conn || !game || game !== waitingGame || peer !== waitingPeer || phase === 'over') return;
+            phase = 'over'; game.result = 'Opponent Disconnected';
+            updateStatus(); render();
+          }, RECONNECT_GRACE_MS);
+        }
       }
     }
 
     function applyRemoteFourMessage(msg) {
-      if (!fourNetwork || !['client', 'spectator'].includes(fourNetwork.role) || !game) return;
+      if (!fourNetwork || !['client', 'spectator', 'joining'].includes(fourNetwork.role) || (!game && msg.type !== 'four-resume')) return;
       if (msg.type === 'four-spectator-state') {
         applySpectatorSnapshot(msg.snapshot);
+      } else if (msg.type === 'four-resume') {
+        if (msg.roomCode && msg.resumeToken) saveReconnectSession(msg.roomCode, msg.resumeToken, msg.kind);
+        const savedColor = FOUR_JOIN_ORDER.includes(msg.color) ? msg.color : fourNetwork.color;
+        setGameKind(['four', 'fourteam', 'fourteam2'].includes(msg.kind) ? msg.kind : 'four');
+        simultaneousMode = msg.simultaneous === true;
+        memoryMode = msg.memory === true;
+        applySpectatorSnapshot(msg.snapshot);
+        fourNetwork = {
+          role: 'client', color: savedColor,
+          colors: Array.isArray(msg.colors) ? msg.colors : [savedColor],
+          ready: !!msg.ready, openedCount: msg.openedCount || 2, awaitingMove: false
+        };
+        spectatorMode = false;
+        updateStatus(); render(); startClockForTurn();
       } else if (msg.type === 'four-ready') {
         fourNetwork.ready = true;
         fourNetwork.awaitingMove = false;
@@ -7636,20 +8006,40 @@
       }
     }
 
-    function handleFourDisconnect(color, c) {
+    function handleFourDisconnect(color, c, expired = false) {
       if (!fourNetwork || fourNetwork.role !== 'host') return;
-      const affectedColors = fourNetwork.connectionColors.get(color) || [color];
-      fourNetwork.opened.delete(color);
-      if (!fourNetwork.started) {
-        if (fourNetwork.connections.get(color) === c) fourNetwork.connections.delete(color);
-        fourNetwork.connectionColors.delete(color);
-        fourNetwork.connectionPlayers.delete(color);
+      const network = fourNetwork;
+      const live = network.connections.get(color);
+      // A close event from a connection that has already been replaced must not
+      // tear down the live one. Likewise, an expiry timer is obsolete if the
+      // seat was refilled while it was pending.
+      if (!expired && live !== c) return;
+      if (expired && live) return;
+      network.opened.delete(color);
+      const affectedColors = network.connectionColors.get(color) || [color];
+      if (!network.started) {
+        if (network.connections.get(color) === c) network.connections.delete(color);
+        network.connectionColors.delete(color);
+        network.connectionPlayers.delete(color);
         updateStatus();
         render();
         return;
       }
-      if (fourNetwork.connections.get(color) !== c || phase === 'over' ||
-        !affectedColors.some(seat => game.states[seat] === 'active')) return;
+      if (phase === 'over' || !affectedColors.some(seat => game.states[seat] === 'active')) return;
+      if (!expired) {
+        network.connections.delete(color);
+        const oldTimer = network.reconnectTimers.get(color);
+        clearTimeout(oldTimer);
+        const waitingGame = game;
+        const timer = setTimeout(() => {
+          if (fourNetwork === network && game === waitingGame && !network.connections.has(color) && phase !== 'over') {
+            handleFourDisconnect(color, c, true);
+          }
+        }, RECONNECT_GRACE_MS);
+        network.reconnectTimers.set(color, timer);
+        setStatus(`${FOUR_SIDE[color]} disconnected. Their seat is reserved for 90 seconds.`);
+        return;
+      }
       if (isFourTeam()) {
         const affected = affectedColors.find(seat => game.states[seat] === 'active') || color;
         const winner = fourTeam(affected) === 'white' ? 'black' : 'white';
@@ -7706,11 +8096,15 @@
           }
           nrHandleClientMessage(noRepeatsNetwork, c, msg);
         } else if (msg.type === 'start') {
+          if (msg.roomCode && msg.resumeToken) saveReconnectSession(msg.roomCode, msg.resumeToken, msg.kind);
           setGameKind(GAMES.some(g => g.id === msg.kind) ? msg.kind : 'sync');
           simultaneousMode = msg.simultaneous === true || gameKind === 'sync';
           memoryMode = msg.memory === true;
           newGame(msg.controls || null);
+        } else if (msg.type === 'resume-state') {
+          applyResumeSnapshot(msg.snapshot, msg.version);
         } else if (msg.type === 'four-start') {
+          if (msg.roomCode && msg.resumeToken) saveReconnectSession(msg.roomCode, msg.resumeToken, msg.kind);
           setGameKind(['four', 'fourteam', 'fourteam2'].includes(msg.kind) ? msg.kind : 'four');
           simultaneousMode = msg.simultaneous === true;
           memoryMode = msg.memory === true;
@@ -7775,11 +8169,13 @@
       c.on('close', () => {
         if (heartsNetwork && heartsNetwork.connection === c && heartsNetwork.role === 'client' && game && game.phase !== 'over') {
           game.phase = 'over'; phase = 'over'; game.result = 'Host Disconnected'; heartsRender(); heartsUpdateStatus();
+          return;
         }
         if (noRepeatsNetwork && noRepeatsNetwork.connection === c &&
           noRepeatsNetwork.role === 'client' && game && phase !== 'over') {
           game.result = 'Host Disconnected'; game.nrPhase = 'over'; phase = 'over';
           game.logLines.push(game.result); render(); updateStatus();
+          return;
         }
         opponentLeft(c);
       });
@@ -7814,6 +8210,7 @@
         role: 'host', color: 'r', colors: teamTwoPlayer ? ['r', 'y'] : ['r'],
         code: randomCode(), controls, kind: gameKind, allowSpectators,
         connections: new Map(), connectionColors: new Map(), connectionPlayers: new Map(),
+        resumeTokens: new Map(joinSeats.map(seat => [seat, `${randomCode()}${randomCode()}`])), reconnectTimers: new Map(),
         opened: new Set(), spectators: new Set(), ready: false, started: false,
         rematchRequests: new Set(), rematchPlayers: teamTwoPlayer ? ['host', 'guest'] : FOUR_ORDER
       };
@@ -7831,6 +8228,34 @@
             c.send({ type: 'full' });
             setTimeout(() => c.close(), 500);
           });
+          return;
+        }
+        const resume = [...network.resumeTokens].find(([, token]) => token === c.metadata?.resumeToken);
+        if (resume && network.started) {
+          const color = resume[0];
+          clearTimeout(network.reconnectTimers.get(color)); network.reconnectTimers.delete(color);
+          const colors = network.connectionColors.get(color) || (teamTwoPlayer && color === 'b' ? ['b', 'g'] : [color]);
+          // Replace any previous socket for this seat, even if PeerJS has not
+          // reported it closed yet, so a fast reconnect is not rejected.
+          const previous = network.connections.get(color);
+          if (previous && previous !== c) {
+            network.connections.delete(color);
+            if (previous.open) previous.close();
+          }
+          network.connections.set(color, c);
+          c.on('data', msg => { if (msg.type !== 'ping') handleFourHostMessage(color, c, msg); });
+          c.on('close', () => handleFourDisconnect(color, c));
+          const resumeWelcome = () => {
+            if (fourNetwork !== network || network.connections.get(color) !== c) return;
+            network.opened.add(color);
+            c.send({ type: 'four-resume', kind: network.kind, color, colors, ready: network.ready,
+              openedCount: network.opened.size + 1, simultaneous: isSimultaneous(), memory: isMemory(),
+              snapshot: makeSpectatorSnapshot(), roomCode: network.code, resumeToken: network.resumeTokens.get(color) });
+            startClockForTurn();
+            updateStatus(); render();
+          };
+          c.on('open', resumeWelcome);
+          if (c.open) resumeWelcome();
           return;
         }
         if (network.started) {
@@ -7871,7 +8296,7 @@
           c.send({
             type: 'four-start', kind: network.kind, controls: network.controls,
             simultaneous: isSimultaneous(), memory: isMemory(), color, colors, ready: network.ready,
-            openedCount: network.opened.size + 1
+            openedCount: network.opened.size + 1, roomCode: network.code, resumeToken: network.resumeTokens.get(color)
           });
           if (becameReady) broadcastFour({ type: 'four-ready' });
           updateStatus();
@@ -7892,6 +8317,8 @@
       hostAllowsSpectators = allowSpectators;
       hostedSpectators = new Set();
       const code = randomCode();
+      twoPlayerRoomCode = code;
+      twoPlayerResumeToken = `${randomCode()}${randomCode()}`;
       setStatus('Creating Game...');
       const p = new Peer(PEER_PREFIX + code);
       peer = p;
@@ -7900,7 +8327,9 @@
         logEl.textContent = '';
       });
       p.on('connection', c => {
-        if (conn) {
+        const isResume = !!game && phase !== 'over' && !!c.metadata &&
+          c.metadata.resumeToken === twoPlayerResumeToken;
+        if (!isResume && conn) {
           if (hostAllowsSpectators) offerSpectatorConnection(c, false);
           else c.on('open', () => {
             c.send({ type: 'full' });
@@ -7908,11 +8337,32 @@
           });
           return;
         }
+        if (game && phase !== 'over' && !isResume) {
+          if (hostAllowsSpectators) offerSpectatorConnection(c, false);
+          else c.on('open', () => { c.send({ type: 'full' }); setTimeout(() => c.close(), 500); });
+          return;
+        }
+        clearTimeout(reconnectExpiryTimer); reconnectExpiryTimer = null;
+        if (isResume && conn && conn !== c) {
+          // The old socket may not have been detected as closed yet. Replace it
+          // so a fast client reconnect is not mistaken for a second player.
+          const previous = conn;
+          conn = null;
+          if (previous.open) previous.close();
+        }
         attachConnection(c);
         c.on('open', () => {
-          c.send({ type: 'start', kind: gameKind, controls, simultaneous: isSimultaneous(), memory: isMemory() });
-          newGame(controls);
-          if (isCrazyhouse()) sendAuthoritativeSnapshot();
+          if (isResume) {
+            c.send({ type: 'resume-state', snapshot: makeSpectatorSnapshot(), version: authoritativeVersion });
+            updateStatus();
+            render();
+            startClockForTurn();
+            setStatus('Opponent reconnected');
+          } else {
+            c.send({ type: 'start', kind: gameKind, controls, simultaneous: isSimultaneous(), memory: isMemory(), roomCode: code, resumeToken: twoPlayerResumeToken });
+            newGame(controls);
+            if (isCrazyhouse()) sendAuthoritativeSnapshot();
+          }
         });
       });
       p.on('error', err => {
@@ -7923,27 +8373,41 @@
     }
 
     function joinGame() {
-      if (isHearts()) {
-        joinHeartsGame();
-        return;
-      }
-      if (isNoRepeats()) {
-        joinNoRepeatsGame();
-        return;
-      }
       const code = document.getElementById('join-code').value.trim().toUpperCase();
       if (!code) {
         setStatus('Enter a Game Code', true);
         return;
       }
+      // If this tab has a stored reconnect session for the code, use its game
+      // type even after a reload reset the selected variant.
+      const saved = getReconnectSession(code);
+      const joinKind = saved && saved.kind && GAMES.some(g => g.id === saved.kind) ? saved.kind : gameKind;
+      if (joinKind === 'hearts') {
+        if (gameKind !== 'hearts') setGameKind('hearts');
+        joinHeartsGame();
+        return;
+      }
+      if (joinKind === 'norepeats') {
+        if (gameKind !== 'norepeats') setGameKind('norepeats');
+        joinNoRepeatsGame();
+        return;
+      }
       leaveGame();
       myColor = 'b';
+      twoPlayerRoomCode = code;
+      twoPlayerResumeToken = saved ? saved.token : null;
+      if (['four', 'fourteam', 'fourteam2'].includes(joinKind)) {
+        if (gameKind !== joinKind) setGameKind(joinKind);
+        fourNetwork = { role: 'joining', color: null, colors: [], ready: false, awaitingMove: false };
+      }
       setStatus('Joining...');
       const p = new Peer();
       peer = p;
       let opened = false;
       p.on('open', () => {
-        const c = p.connect(PEER_PREFIX + code, { reliable: true });
+        const options = { reliable: true };
+        if (twoPlayerResumeToken) options.metadata = { resumeToken: twoPlayerResumeToken };
+        const c = p.connect(PEER_PREFIX + code, options);
         attachConnection(c);
         c.on('open', () => { opened = true; });
       });
@@ -8244,6 +8708,14 @@
       }
     });
     setGameKind(gameKind);
+    const savedReconnect = getReconnectSession();
+    if (savedReconnect) {
+      const joinCodeInput = document.getElementById('join-code');
+      if (joinCodeInput && !joinCodeInput.value) joinCodeInput.value = savedReconnect.code;
+      if (savedReconnect.kind && GAMES.some(g => g.id === savedReconnect.kind)) {
+        setStatus(`Reconnect available for ${savedReconnect.code} - press Join Game to resume.`);
+      }
+    }
 
     document.getElementById('local-btn').addEventListener('click', () => {
       openTimeModal('local');
