@@ -871,6 +871,22 @@
       color: var(--text-main);
     }
 
+    .captured.stratego-tray {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.05rem 0.15rem;
+      min-height: 2rem;
+    }
+
+    .captured.stratego-tray .captured-piece {
+      font-size: 1.55rem;
+    }
+
+    .captured.stratego-tray .captured-piece:disabled {
+      opacity: 0.3;
+    }
+
     .promotion {
       display: flex;
       gap: 0.5rem;
@@ -1184,6 +1200,18 @@
       </ul>
     </div>
 
+    <div class="rules-panel" id="rules-stratego" hidden>
+      <h2>How Stratego Chess Works</h2>
+      <ul>
+        <li>Each player begins by placing all 16 of their pieces anywhere in the first two rows on their side of the board.</li>
+        <li>Pieces move and capture as in normal chess. Pawns promote on the far rank, and en passant works normally.</li>
+        <li>You cannot see the types of your opponent&rsquo;s pieces: they appear as circles. Review shows every piece normally.</li>
+        <li>To castle, select your King and then click one of your Rooks on the back row. If the squares between them are empty, the King moves beside the Rook and the Rook jumps to the King&rsquo;s other side.</li>
+        <li>When the King and Rook are adjacent, clicking the Rook while the King is selected swaps their positions.</li>
+        <li>There is no check or checkmate. You may move into check, and capturing the enemy King wins immediately.</li>
+      </ul>
+    </div>
+
     <div class="rules-panel" id="rules-crazyhouse" hidden>
       <h2>How Crazyhouse Works</h2>
       <ul>
@@ -1398,6 +1426,8 @@
     const TEEKO_SIZE = 5;
     const CATS_SIZE = 7;
     const TEEKO_PIECES = 4;
+    const STRATEGO_ORDER = { k: 0, q: 1, r: 2, b: 3, n: 4, p: 5 };
+    const STRATEGO_PIECES = ['k', 'q', 'r', 'r', 'b', 'b', 'n', 'n', ...Array(8).fill('p')];
     // Standard back ranks as seen from each player's own left to right.
     // White-team players have the king to the right of the queen; black-team
     // players have it to the left, matching normal chess.
@@ -1418,7 +1448,8 @@
         { id: 'chess', name: 'Chess' }, { id: 'crazyhouse', name: 'Crazyhouse' },
         { id: 'dark', name: 'Dark Chess' }, { id: 'duck', name: 'Duck Chess' },
         { id: 'memory', name: 'Memory Chess' }, { id: 'promotion', name: 'Promotion Chess' },
-        { id: 'remorse', name: 'Remorse Chess' }, { id: 'sync', name: 'Sync Chess' }
+        { id: 'remorse', name: 'Remorse Chess' }, { id: 'stratego', name: 'Stratego Chess' },
+        { id: 'sync', name: 'Sync Chess' }
       ] },
       { name: 'Other Games', games: [
         { id: 'amazons', name: 'Amazons' }, { id: 'cats', name: 'Cats and Dogs' },
@@ -1450,6 +1481,7 @@
       memory: document.getElementById('rules-memory'),
       promotion: document.getElementById('rules-promotion'),
       remorse: document.getElementById('rules-remorse'),
+      stratego: document.getElementById('rules-stratego'),
       dark: document.getElementById('rules-dark'),
       kinghill: document.getElementById('rules-kinghill'),
       sync: document.getElementById('rules-sync'),
@@ -1544,6 +1576,7 @@
     let selected = null;
     let selectedDrop = null;
     let selectedDuckMove = null;
+    let deployType = null;
     let awaitingHostState = false;
     let authoritativeVersion = 0;
     let lastAuthoritativeVersion = 0;
@@ -1630,6 +1663,7 @@
     const isMemory = () => gameKind === 'memory' || memoryMode;
     const isPromotion = () => gameKind === 'promotion';
     const isRemorse = () => gameKind === 'remorse';
+    const isStratego = () => gameKind === 'stratego';
     const isCrazyhouse = () => gameKind === 'crazyhouse';
     const isDuck = () => gameKind === 'duck';
     const isAtomic = () => gameKind === 'atomic';
@@ -1861,6 +1895,10 @@
         newTeekoGame(controls);
         return;
       }
+      if (isStratego()) {
+        newStrategoGame(controls);
+        return;
+      }
       if (isFour()) {
         newFourGame(controls);
         return;
@@ -1910,6 +1948,7 @@
       selected = null;
       selectedDrop = null;
       selectedDuckMove = null;
+      deployType = null;
       clearAwaitingHostState();
       authoritativeVersion = 0;
       lastAuthoritativeVersion = 0;
@@ -2080,6 +2119,7 @@
       selected = null;
       selectedDrop = null;
       selectedDuckMove = null;
+      deployType = null;
       clearAwaitingHostState();
       authoritativeVersion = 0;
       lastAuthoritativeVersion = 0;
@@ -2229,6 +2269,280 @@
       const label = `${SIDE[color]}: ${catsSquareName(r, c)}`;
       pushHistory(lines, label); setLog(lines); playMoveSound(false);
       updateStatus(); render(); startClockForTurn();
+    }
+
+    // ---------------------------------------------------------------------
+    // Stratego Chess (hidden enemy pieces, custom deployment, King capture)
+    // ---------------------------------------------------------------------
+    function strategoSortInventory(color) {
+      game.inventory[color].sort((a, b) => STRATEGO_ORDER[a] - STRATEGO_ORDER[b]);
+    }
+
+    function strategoViewColor() {
+      if (!game || spectatorMode) return null;
+      if (game.stage === 'deploy') return localMode ? game.deployColor : myColor;
+      return localMode ? game.turn : myColor;
+    }
+
+    function strategoHidesPiece(piece) {
+      if (!game || phase === 'over') return false;
+      const viewer = strategoViewColor();
+      return !viewer || piece.c !== viewer;
+    }
+
+    function strategoCastlingMoves(g, r, c, color) {
+      const home = color === 'w' ? 7 : 0;
+      if (r !== home) return [];
+      const moves = [];
+      for (let rookCol = 0; rookCol < 8; rookCol++) {
+        if (rookCol === c) continue;
+        const rook = g.board[r][rookCol];
+        if (!rook || rook.c !== color || rook.t !== 'r') continue;
+        let blocked = false;
+        for (let cc = Math.min(c, rookCol) + 1; cc < Math.max(c, rookCol); cc++) {
+          if (g.board[r][cc]) { blocked = true; break; }
+        }
+        if (blocked) continue;
+        if (Math.abs(rookCol - c) === 1) {
+          moves.push({
+            fr: r, fc: c, tr: r, tc: rookCol,
+            strategoSwap: true, rookFrom: [r, rookCol]
+          });
+        } else {
+          const dir = Math.sign(rookCol - c);
+          const kingTo = rookCol - dir;
+          const rookTo = kingTo - dir;
+          if (!inBounds(r, kingTo) || !inBounds(r, rookTo)) continue;
+          moves.push({
+            fr: r, fc: c, tr: r, tc: rookCol,
+            strategoCastle: true, kingTo: [r, kingTo],
+            rookFrom: [r, rookCol], rookTo: [r, rookTo]
+          });
+        }
+      }
+      return moves;
+    }
+
+    function newStrategoGame(controls = null) {
+      clearBotMove();
+      animationToken++;
+      const board = Array.from({ length: 8 }, () => Array(8).fill(null));
+      const inventory = { w: [...STRATEGO_PIECES], b: [...STRATEGO_PIECES] };
+      const deployColor = localMode ? 'w' : myColor;
+      game = {
+        board,
+        castling: { wK: false, wQ: false, bK: false, bQ: false },
+        enPassant: [],
+        lastMoves: [],
+        captured: { w: [], b: [] },
+        checks: { w: 0, b: 0 },
+        turn: 'w',
+        result: null,
+        stage: 'deploy',
+        inventory,
+        deployColor,
+        clock: createClock(controls, ['w', 'b'])
+      };
+      showRematchStatus();
+      twoPlayerRematchRequests = new Set();
+      phase = 'select';
+      selected = null;
+      selectedDrop = null;
+      selectedDuckMove = null;
+      deployType = null;
+      clearAwaitingHostState();
+      authoritativeVersion = 0;
+      lastAuthoritativeVersion = 0;
+      guestMoveSeq = 0;
+      lastGuestMoveSeq = 0;
+      pending = { w: null, b: null };
+      choosingPromotion = false;
+      promoEl.hidden = true;
+      clearTimeout(handoffTimer);
+      handoffTimer = null;
+      handoff = false;
+      handoffEl.hidden = true;
+      darkView = 'w';
+      reviewing = false;
+      reviewIndex = 0;
+      reviewBarEl.hidden = true;
+      reviewBtnEl.hidden = true;
+      panelEl.hidden = false;
+      const intro = localMode
+        ? 'White deploys first. Choose a piece from the tray, then an empty square in your first two rows.'
+        : `You are ${SIDE[myColor]}. Choose a piece from your tray, then an empty square in your first two rows.`;
+      logEl.textContent = intro;
+      game.history = [{
+        board: cloneBoard(board),
+        captured: { w: [], b: [] },
+        lastMoves: [],
+        lines: [intro],
+        reviewLines: [intro],
+        label: 'Deployment'
+      }];
+      game.repetitionKeys = [positionKey()];
+      updateStatus();
+      render();
+      startClockForTurn();
+    }
+
+    function isValidStrategoDeployMove(move, incoming) {
+      if (!game || !move || !isStratego() || game.stage !== 'deploy') return false;
+      const color = move.color;
+      if (!['w', 'b'].includes(color)) return false;
+      if (!spectatorMode) {
+        if (localMode) {
+          if (color !== game.deployColor) return false;
+        } else if (color !== (incoming ? opponent(myColor) : myColor)) {
+          return false;
+        }
+      }
+      if (!inBounds(move.tr, move.tc)) return false;
+      if (color === 'w' ? move.tr < 6 : move.tr > 1) return false;
+      if (move.remove) {
+        if (!game.inventory[color].length) return false;
+        const piece = game.board[move.tr][move.tc];
+        return !!(piece && piece.c === color);
+      }
+      return !game.board[move.tr][move.tc] && game.inventory[color].includes(move.type);
+    }
+
+    function applyStrategoDeployMove(move, incoming = false) {
+      if (!isValidStrategoDeployMove(move, incoming)) return;
+      const color = move.color;
+      const lines = [];
+      if (move.remove) {
+        const piece = game.board[move.tr][move.tc];
+        game.board[move.tr][move.tc] = null;
+        game.inventory[color].push(piece.t);
+        strategoSortInventory(color);
+        lines.push(`${SIDE[color]} returned a piece to the tray.`);
+      } else {
+        const index = game.inventory[color].indexOf(move.type);
+        game.inventory[color].splice(index, 1);
+        game.board[move.tr][move.tc] = makePiece(move.type, color);
+        lines.push(`${SIDE[color]} placed a piece.`);
+      }
+      if (!incoming && !spectatorMode && !game.inventory[color].includes(deployType)) {
+        deployType = game.inventory[color][0] || null;
+      }
+      selected = null;
+      setLog(lines);
+      if (localMode && !spectatorMode && game.deployColor === 'w' &&
+        game.inventory.w.length === 0 && game.inventory.b.length > 0) {
+        beginStrategoDeploymentHandoff();
+        return;
+      }
+      if (game.inventory.w.length === 0 && game.inventory.b.length === 0) {
+        startStrategoPlay();
+        return;
+      }
+      updateStatus();
+      render();
+      startClockForTurn();
+    }
+
+    function beginStrategoDeploymentHandoff() {
+      if (!localMode || !game || game.stage !== 'deploy' || spectatorMode) return;
+      handoff = true;
+      selected = null;
+      deployType = null;
+      game.deployColor = 'b';
+      handoffTitleEl.textContent = 'Pass the device to the Black player to deploy';
+      handoffBtnEl.textContent = "I'm the Black Player";
+      handoffEl.hidden = false;
+      logEl.textContent = '';
+      updateStatus();
+      render();
+      startClockForTurn();
+    }
+
+    function startStrategoPlay() {
+      if (!game || game.stage !== 'deploy') return;
+      game.stage = 'play';
+      game.turn = 'w';
+      game.deployColor = null;
+      phase = 'select';
+      selected = null;
+      deployType = null;
+      handoff = false;
+      handoffEl.hidden = true;
+      game.lastMoves = [];
+      const lines = ['Both armies are deployed. White moves first.'];
+      const entry = {
+        board: cloneBoard(game.board),
+        captured: { w: [], b: [] },
+        lastMoves: [],
+        lines: [...lines],
+        reviewLines: [...lines],
+        label: 'Deployment Complete'
+      };
+      if (game.history && game.history.length) game.history[0] = entry;
+      else game.history = [entry];
+      game.repetitionKeys = [positionKey()];
+      setLog(lines);
+      updateStatus();
+      render();
+      startClockForTurn();
+    }
+
+    function onStrategoDeploySquareClick(r, c) {
+      if (spectatorMode || reviewing || phase !== 'select' || handoff || awaitingHostState) return;
+      const color = localMode ? game.deployColor : myColor;
+      if (!color) return;
+      if (!localMode && !game.inventory[myColor].length) {
+        setStatus('Waiting for your opponent to finish deploying...');
+        return;
+      }
+      const ownRow = color === 'w' ? r >= 6 : r <= 1;
+      const piece = game.board[r][c];
+      if (piece && piece.c === color && ownRow) {
+        if (!game.inventory[color].length) {
+          setStatus('All of your pieces are placed. Remove a piece first to make changes.', true);
+          return;
+        }
+        lockIn({ strategoDeploy: true, color, tr: r, tc: c, remove: true }, null);
+        return;
+      }
+      if (!ownRow) {
+        setStatus('Place pieces in the first two rows on your side.', true);
+        return;
+      }
+      if (piece) {
+        setStatus('That square is already occupied.', true);
+        return;
+      }
+      if (!deployType || !game.inventory[color].includes(deployType)) {
+        setStatus('Choose a piece from your tray first.', true);
+        return;
+      }
+      lockIn({ strategoDeploy: true, color, tr: r, tc: c, type: deployType }, null);
+    }
+
+    function chooseStrategoInventory(color, type) {
+      if (!isStratego() || !game || game.stage !== 'deploy' || spectatorMode || reviewing ||
+        phase !== 'select' || handoff) return;
+      const actor = localMode ? game.deployColor : myColor;
+      if (color !== actor || !game.inventory[color].includes(type)) return;
+      deployType = deployType === type ? null : type;
+      updateStatus();
+      render();
+    }
+
+    function strategoMoveText(board, move) {
+      const from = squareName([move.fr, move.fc]);
+      const to = squareName([move.tr, move.tc]);
+      if (move.strategoSwap) return `${from} and ${to} swap`;
+      if (move.strategoCastle) return `${from} castles toward ${to}`;
+      const captures = !!move.enCapture || !!move.enPassant ||
+        !!(board && board[move.tr] && board[move.tr][move.tc]);
+      return `${from}${captures ? 'x' : '-'}${to}`;
+    }
+
+    function strategoMoveLabel(board, move) {
+      const ply = game.history.length;
+      const number = Math.ceil(ply / 2);
+      return `${ply % 2 === 1 ? number + '.' : number + '...'} ${strategoMoveText(board, move)}`;
     }
 
     function rowCallHasOpenCell(board, axis, index) {
@@ -5535,6 +5849,10 @@
         setClockActive([]);
         return;
       }
+      if (isStratego() && game.stage === 'deploy') {
+        setClockActive([]);
+        return;
+      }
       if (isFour()) {
         if (isSimultaneous()) {
           setClockActive(FOUR_ORDER.filter(color => game.states[color] === 'active' && !game.roundMoves[color]));
@@ -5751,7 +6069,7 @@
           const tr = r + dr, tc = c + dc;
           if (inBounds(tr, tc) && (!board[tr][tc] || (board[tr][tc].t !== 'd' && board[tr][tc].c !== piece.c))) add(tr, tc);
         }
-        if (piece.t === 'k' && !isPromotion()) {
+        if (piece.t === 'k' && !isPromotion() && !isStratego()) {
           const home = piece.c === 'w' ? 7 : 0;
           const enemy = opponent(piece.c);
           const safe = sq => !strictCheck || !isAttacked(board, home, sq, enemy);
@@ -5788,6 +6106,21 @@
 
     function applySingleMove(board, move) {
       const next = board.map(row => row.slice());
+      if (move.strategoSwap) {
+        const king = next[move.fr][move.fc];
+        const rook = next[move.tr][move.tc];
+        next[move.fr][move.fc] = rook;
+        next[move.tr][move.tc] = king;
+        return next;
+      }
+      if (move.strategoCastle) {
+        const king = next[move.fr][move.fc];
+        next[move.fr][move.fc] = null;
+        next[move.kingTo[0]][move.kingTo[1]] = king;
+        next[move.rookTo[0]][move.rookTo[1]] = next[move.rookFrom[0]][move.rookFrom[1]];
+        next[move.rookFrom[0]][move.rookFrom[1]] = null;
+        return next;
+      }
       next[move.tr][move.tc] = next[move.fr][move.fc];
       next[move.fr][move.fc] = null;
       if (move.enPassant) next[move.victim[0]][move.victim[1]] = null;
@@ -5884,9 +6217,16 @@
       if (isPferde()) return variantRayMoves(g.board, r, c, false);
       const piece = g.board[r][c];
       const color = piece.c;
-      let moves = pseudoMoves(g, r, c, !isDark());
+      let moves = pseudoMoves(g, r, c, !isDark() && !isStratego());
       if (isRemorse() && piece.remorse) {
         moves = moves.filter(move => !moveCapturesPiece(g.board, move));
+      }
+      // Stratego Chess has no check or checkmate: Kings may be captured, and
+      // selecting a King then one of its back-row Rooks triggers the custom
+      // castle or adjacent swap.
+      if (isStratego()) {
+        if (piece.t === 'k') moves = moves.concat(strategoCastlingMoves(g, r, c, color));
+        return moves;
       }
       // Promotion Chess has no check or checkmate: Kings may be captured, so a
       // move is never illegal merely because it leaves a King attacked.
@@ -6450,6 +6790,19 @@
         }
         return;
       }
+      if (isStratego() && game.stage === 'deploy') {
+        if (phase === 'over') setStatus(game.result);
+        else if (spectatorMode) setStatus('Spectating · Deployment');
+        else if (localMode) {
+          setStatus(`${SIDE[game.deployColor]} to deploy (${16 - game.inventory[game.deployColor].length}/16 placed)`);
+        } else if (game.inventory[myColor].length) {
+          const placing = deployType ? ` Placing ${NAMES[deployType]}.` : '';
+          setStatus(`Deploy (${16 - game.inventory[myColor].length}/16 placed).${placing}`);
+        } else {
+          setStatus('Waiting for Opponent to finish deploying...');
+        }
+        return;
+      }
       if (spectatorMode && !isFour()) {
         setStatus(phase === 'over' ? `Spectating · ${game.result}` : `Spectating · ${SIDE[game.turn]} to move`);
         return;
@@ -6505,7 +6858,7 @@
       }
       if (!isSimultaneous()) {
         if (phase === 'select') {
-          const check = !isDark() && !isPromotion() && inCheck(game.board, game.turn) ? ' (Check)' : '';
+          const check = !isDark() && !isPromotion() && !isStratego() && inCheck(game.board, game.turn) ? ' (Check)' : '';
           const tally = isThreeCheck() ? ` · Checks W${game.checks.w} B${game.checks.b}` : '';
           if (localMode) setStatus(`${SIDE[game.turn]}${botSeats.has(game.turn) ? ' (Bot)' : ''} to Move${check}${tally}`);
           else if (game.turn === myColor) setStatus(`Your Move${check}${tally}`);
@@ -6520,7 +6873,7 @@
         if (pending[myColor]) {
           setStatus('Waiting for Opponent...');
         } else {
-          const check = !isPromotion() && inCheck(game.board, myColor) ? ' (Check)' : '';
+          const check = !isPromotion() && !isStratego() && inCheck(game.board, myColor) ? ' (Check)' : '';
           const ready = pending[opp] && !localMode ? ' - Opponent Ready' : '';
           setStatus(`${SIDE[myColor]}: Choose a Move${check}${ready}`);
         }
@@ -6543,6 +6896,10 @@
       }
       if (isTeeko()) {
         onTeekoSquareClick(r, c);
+        return;
+      }
+      if (isStratego() && game.stage === 'deploy') {
+        onStrategoDeploySquareClick(r, c);
         return;
       }
       if (isFour()) {
@@ -6948,6 +7305,10 @@
         applyCatsAction(move);
         return;
       }
+      if (move && move.strategoDeploy) {
+        applyStrategoDeployMove(move, incoming);
+        return;
+      }
       if (move && (move.amazon || move.pferde)) {
         const color = game.turn;
         const moving = game.board[move.fr] && game.board[move.fr][move.fc];
@@ -7002,25 +7363,39 @@
       const before = game.board;
       const moving = before[move.fr][move.fc];
       const fromType = moving.t;
+      const stratego = isStratego();
+      const strategoSpecial = !!(move.strategoSwap || move.strategoCastle);
       const quiet = isDark() && incoming;
       const atomic = isAtomic();
-      const lines = [quiet ? `${SIDE[moving.c]} moved.` : moveText(before, move)];
+      const lines = [quiet
+        ? `${SIDE[moving.c]} moved.`
+        : stratego
+          ? `${SIDE[moving.c]} ${strategoMoveText(before, move)}`
+          : moveText(before, move)];
       const duckImpact = isDuck() ? stopMoveBeforeDuck(before, move, [move.duckTo]) : { move, stopped: false };
       const actualMove = duckImpact.move;
       if (duckImpact.stopped) lines.push('The piece stopped before the duck.');
 
-      const target = actualMove && before[actualMove.tr][actualMove.tc];
+      const target = actualMove && !strategoSpecial ? before[actualMove.tr][actualMove.tc] : null;
       const enPassantVictim = actualMove && actualMove.enPassant ? before[actualMove.victim[0]][actualMove.victim[1]] : null;
       let capturedSomething = !!(target || enPassantVictim);
       if (target) {
         if (!atomic) storeCapturedPiece(opponent(target.c), target);
-        if (!quiet) lines.push(`${SIDE[moving.c]}'s ${NAMES[fromType]} captured ${SIDE[target.c]}'s ${NAMES[target.t]} on ${squareName([move.tr, move.tc])}.`);
+        if (!quiet) {
+          lines.push(stratego
+            ? `${SIDE[moving.c]} captured a piece on ${squareName([move.tr, move.tc])}.`
+            : `${SIDE[moving.c]}'s ${NAMES[fromType]} captured ${SIDE[target.c]}'s ${NAMES[target.t]} on ${squareName([move.tr, move.tc])}.`);
+        }
       }
       if (enPassantVictim) {
         if (!atomic) storeCapturedPiece(opponent(enPassantVictim.c), enPassantVictim);
-        if (!quiet) lines.push(`${SIDE[moving.c]}'s Pawn captured ${SIDE[enPassantVictim.c]}'s Pawn en passant.`);
+        if (!quiet) {
+          lines.push(stratego
+            ? `${SIDE[moving.c]} captured en passant.`
+            : `${SIDE[moving.c]}'s Pawn captured ${SIDE[enPassantVictim.c]}'s Pawn en passant.`);
+        }
       }
-      if (actualMove && actualMove.castle && !quiet) {
+      if (actualMove && actualMove.castle && !quiet && !stratego) {
         lines.push(`${SIDE[moving.c]} castles ${actualMove.castle === 'K' ? 'kingside' : 'queenside'}.`);
       }
 
@@ -7037,7 +7412,11 @@
       if (actualMove && moving.t === 'p' && (actualMove.tr === 0 || actualMove.tr === 7)) {
         moving.t = actualMove.promo || 'q';
         if (isCrazyhouse()) moving.promoted = true;
-        if (!quiet) lines.push(`${SIDE[moving.c]}'s Pawn promoted to a ${NAMES[moving.t]}.`);
+        if (!quiet) {
+          lines.push(stratego
+            ? `${SIDE[moving.c]} promoted a Pawn.`
+            : `${SIDE[moving.c]}'s Pawn promoted to a ${NAMES[moving.t]}.`);
+        }
       }
 
       if (atomic && (target || enPassantVictim)) {
@@ -7091,7 +7470,7 @@
         }
       }
 
-      const checked = !isDark() && !isPromotion() && inCheck(board, game.turn);
+      const checked = !isDark() && !isPromotion() && !isStratego() && inCheck(board, game.turn);
       let gaveCheck = false;
       if (isThreeCheck() && checked) {
         game.checks[moving.c]++;
@@ -7111,7 +7490,7 @@
       else if (!quiet && checked && !gaveCheck) lines.push(`${SIDE[game.turn]} is in check.`);
       else if (!quiet && !isDark() && localMode) lines.push(`${SIDE[game.turn]} to move.`);
 
-      pushHistory(lines, moveLabel(before, move));
+      pushHistory(lines, stratego ? strategoMoveLabel(before, move) : moveLabel(before, move));
       setLog(lines);
       updateStatus();
       render();
@@ -7141,6 +7520,16 @@
     }
 
     function endHandoff() {
+      if (isStratego() && game && game.stage === 'deploy') {
+        handoff = false;
+        selected = null;
+        handoffEl.hidden = true;
+        logEl.textContent = '';
+        updateStatus();
+        render();
+        startClockForTurn();
+        return;
+      }
       handoff = false;
       selected = null;
       darkView = isSimultaneous() ? myColor : game.turn;
@@ -7212,8 +7601,18 @@
       return null;
     }
 
+    function strategoPositionResult(board) {
+      const kings = { w: findKing(board, 'w'), b: findKing(board, 'b') };
+      if (!kings.w || !kings.b) {
+        if (!kings.w && !kings.b) return 'Both Kings Captured - Draw';
+        return `${currentGame().name} - ${!kings.w ? 'Black' : 'White'} Wins (King Capture)`;
+      }
+      return null;
+    }
+
     function positionResult(board) {
       if (isPromotion()) return promotionPositionResult(board);
+      if (isStratego()) return strategoPositionResult(board);
       const kings = { w: findKing(board, 'w'), b: findKing(board, 'b') };
       if (!kings.w || !kings.b) {
         const atomic = isAtomic();
@@ -7412,7 +7811,7 @@
         : new Set();
       const amazonTargets = isAmazons() && selected && selected.amazonMove
         ? new Set(selected.shots.map(([r, c]) => r * 8 + c)) : new Set();
-      const checked = dark || isPromotion() ? [] : ['w', 'b'].filter(c => inCheck(board, c)).map(c => findKing(board, c));
+      const checked = dark || isPromotion() || isStratego() ? [] : ['w', 'b'].filter(c => inCheck(board, c)).map(c => findKing(board, c));
       const hideMoves = phase === 'select';
       const flip = myColor === 'b' && !localMode;
       for (let vr = 0; vr < 8; vr++) {
@@ -7436,7 +7835,8 @@
           if (piece && !fogged) {
             const span = document.createElement('span');
             span.className = piece.t === 'd' ? 'piece duck' : piece.t === 'x' ? 'piece destroyed-square' : 'piece ' + piece.c;
-            span.textContent = piece.t === 'd' ? GLYPHS.w.d : piece.t === 'x' ? '✖' : (isMemory() && !entry ? '\u25CF' : GLYPHS[piece.c][piece.t]);
+            const hiddenPiece = !entry && ((isMemory()) || (isStratego() && strategoHidesPiece(piece)));
+            span.textContent = piece.t === 'd' ? GLYPHS.w.d : piece.t === 'x' ? '✖' : (hiddenPiece ? '\u25CF' : GLYPHS[piece.c][piece.t]);
             sq.appendChild(span);
             if (piece.delayed && hideMoves) {
               const badge = document.createElement('span');
@@ -7470,9 +7870,27 @@
         }
       }
       const shown = { b: flip ? 'w' : 'b', w: flip ? 'b' : 'w' };
+      const strategoDeploy = isStratego() && game.stage === 'deploy' && !entry;
+      const deployViewer = strategoDeploy ? (localMode ? game.deployColor : myColor) : null;
       for (const color of ['w', 'b']) {
         const inventoryColor = shown[color];
-        if (isCrazyhouse() && !dark) {
+        capturedEl[color].classList.toggle('stratego-tray', strategoDeploy);
+        if (strategoDeploy) {
+          capturedEl[color].innerHTML = '';
+          if (inventoryColor !== deployViewer || spectatorMode) continue;
+          const canDeploy = phase === 'select' && !handoff && !awaitingHostState;
+          for (const type of game.inventory[inventoryColor]) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'captured-piece';
+            button.textContent = GLYPHS[inventoryColor][type];
+            button.setAttribute('aria-label', `${SIDE[inventoryColor]} ${NAMES[type]} to place`);
+            button.disabled = !canDeploy;
+            if (deployType === type) button.classList.add('selected');
+            button.addEventListener('click', () => chooseStrategoInventory(inventoryColor, type));
+            capturedEl[color].appendChild(button);
+          }
+        } else if (isCrazyhouse() && !dark) {
           capturedEl[color].innerHTML = '';
           for (const reserve of captured[inventoryColor]) {
             const button = document.createElement('button');
@@ -7494,7 +7912,7 @@
         } else {
           capturedEl[color].textContent = dark && !entry
             ? ''
-            : captured[inventoryColor].map(p => isMemory() && !entry ? '\u25CF' : GLYPHS[p.c][p.t]).join('');
+            : captured[inventoryColor].map(p => (isMemory() || isStratego()) && !entry ? '\u25CF' : GLYPHS[p.c][p.t]).join('');
         }
       }
       const total = game.history ? game.history.length - 1 : 0;
@@ -7582,6 +8000,7 @@
       spectatorMode = true;
       myColor = 'w';
       selected = null;
+      deployType = null;
       if (isFour()) {
         fourNetwork = { role: 'spectator', ready: true, colors: [], color: null, awaitingMove: false };
         newFourNetworkView();
@@ -7605,6 +8024,7 @@
       clearAwaitingHostState();
       selectedDrop = null;
       selectedDuckMove = null;
+      deployType = null;
       choosingPromotion = false;
       promoEl.hidden = true;
       handoff = false;
@@ -7639,6 +8059,7 @@
       selected = null;
       selectedDrop = null;
       selectedDuckMove = null;
+      deployType = null;
       choosingPromotion = false;
       promoEl.hidden = true;
       handoff = false;
@@ -7806,6 +8227,7 @@
       handoffTimer = null;
       handoff = false;
       handoffEl.hidden = true;
+      deployType = null;
       reviewing = false;
       reviewIndex = 0;
       reviewBarEl.hidden = true;
@@ -8502,12 +8924,14 @@
         timeFieldsEl.appendChild(row);
       }
       timeTitleEl.textContent = 'Time Control';
-      syncModeOptionEl.hidden = gameKind === 'sync' || gameKind === 'teeko' || isAmazons() || isPferde() || isCats() || isRowCall();
-      memoryModeOptionEl.hidden = gameKind === 'memory' || gameKind === 'teeko' || isAmazons() || isPferde() || isCats() || isRowCall();
+      const noSimultaneous = isTeeko() || isAmazons() || isPferde() || isCats() || isRowCall() || isStratego();
+      const noMemory = isTeeko() || isAmazons() || isPferde() || isCats() || isRowCall() || isStratego();
+      syncModeOptionEl.hidden = gameKind === 'sync' || noSimultaneous;
+      memoryModeOptionEl.hidden = gameKind === 'memory' || noMemory;
       spectatorsOptionEl.hidden = action !== 'host';
       allowSpectatorsInputEl.checked = false;
-      syncModeInputEl.checked = !isTeeko() && !isAmazons() && !isPferde() && !isCats() && !isRowCall() && simultaneousMode;
-      memoryModeInputEl.checked = !isTeeko() && !isAmazons() && !isPferde() && !isCats() && !isRowCall() && memoryMode;
+      syncModeInputEl.checked = !noSimultaneous && simultaneousMode;
+      memoryModeInputEl.checked = !noMemory && memoryMode;
       if (showBots) {
         // Bots play normal chess only, so keep Sync mode and bots exclusive.
         const botBoxes = [...timeFieldsEl.querySelectorAll('.time-bot-input')];
@@ -8615,6 +9039,7 @@
     function resetToLobby() {
       selected = null;
       pending = { w: null, b: null };
+      deployType = null;
       choosingPromotion = false;
       promoEl.hidden = true;
       clearTimeout(handoffTimer);
@@ -8634,6 +9059,10 @@
       clockBarEl.hidden = true;
       capturedEl.w.hidden = false;
       capturedEl.b.hidden = false;
+      capturedEl.w.innerHTML = '';
+      capturedEl.b.innerHTML = '';
+      capturedEl.w.classList.remove('stratego-tray');
+      capturedEl.b.classList.remove('stratego-tray');
       boardEl.classList.remove('four');
       boardEl.classList.remove('teeko');
       boardEl.classList.remove('cats');
@@ -8754,9 +9183,9 @@
           })
           .map(row => row.dataset.color))
         : new Set();
-      simultaneousMode = gameKind === 'sync' || (!isTeeko() && !isAmazons() && !isPferde() && !isCats() && !isRowCall() && !isNoRepeats() && syncModeInputEl.checked);
+      simultaneousMode = gameKind === 'sync' || (!isTeeko() && !isAmazons() && !isPferde() && !isCats() && !isRowCall() && !isNoRepeats() && !isStratego() && syncModeInputEl.checked);
       if (chosenBots.size) simultaneousMode = false;
-      memoryMode = gameKind !== 'memory' && !isTeeko() && !isAmazons() && !isPferde() && !isCats() && !isRowCall() && !isNoRepeats() && memoryModeInputEl.checked;
+      memoryMode = gameKind !== 'memory' && !isTeeko() && !isAmazons() && !isPferde() && !isCats() && !isRowCall() && !isNoRepeats() && !isStratego() && memoryModeInputEl.checked;
       botSeats = chosenBots;
       timeModalEl.hidden = true;
       pendingAction = null;
