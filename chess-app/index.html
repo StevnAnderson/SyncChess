@@ -2483,7 +2483,9 @@
       setLog(lines);
       updateStatus();
       render();
-      startClockForTurn();
+      // In local pass & play, hide the board until White has the device back.
+      if (localMode && !spectatorMode) beginHandoff();
+      else startClockForTurn();
     }
 
     function onStrategoDeploySquareClick(r, c) {
@@ -2766,7 +2768,9 @@
       }
       const playerId = game.initialPlayers[index];
       const player = game.players.find(candidate => candidate.id === playerId);
-      if (!player || player.busted || player.forfeited) {
+      // A player frozen before their first card is dealt stays out of the
+      // round entirely, so skip their initial card.
+      if (!player || player.busted || player.forfeited || player.stayed) {
         nrResolveInitialEffect(index + 1);
         return;
       }
@@ -5860,7 +5864,7 @@
           const state = game.states ? game.states[game.turn] : 'active';
           setClockActive(state === 'active' ? [game.turn] : []);
         }
-      } else if (isDark() && localMode && (handoff || reviewing || handoffTimer !== null)) {
+      } else if ((isDark() || isStratego()) && localMode && (handoff || reviewing || handoffTimer !== null)) {
         setClockActive([]);
       } else if (isSimultaneous()) {
         setClockActive(['w', 'b'].filter(color => !pending[color]));
@@ -6213,9 +6217,11 @@
     }
 
     function legalMoves(g, r, c) {
+      const piece = g.board[r][c];
+      // Burned squares (Amazons/Pferde) are not pieces and can never move.
+      if (!piece || piece.t === 'x') return [];
       if (isAmazons()) return variantRayMoves(g.board, r, c, true);
       if (isPferde()) return variantRayMoves(g.board, r, c, false);
-      const piece = g.board[r][c];
       const color = piece.c;
       let moves = pseudoMoves(g, r, c, !isDark() && !isStratego());
       if (isRemorse() && piece.remorse) {
@@ -6933,7 +6939,7 @@
               return;
             }
           } else selected = null;
-        } else if (piece && piece.c === game.turn) {
+        } else if (piece && piece.c === game.turn && piece.t !== 'x') {
           selected = { r, c, moves: legalMoves(game, r, c) };
         }
         render();
@@ -7312,7 +7318,7 @@
       if (move && (move.amazon || move.pferde)) {
         const color = game.turn;
         const moving = game.board[move.fr] && game.board[move.fr][move.fc];
-        if (!moving || moving.c !== color || !legalMoves(game, move.fr, move.fc).some(m => m.tr === move.tr && m.tc === move.tc)) return;
+        if (!moving || moving.c !== color || moving.t === 'x' || !legalMoves(game, move.fr, move.fc).some(m => m.tr === move.tr && m.tc === move.tc)) return;
         syncClock();
         const before = cloneBoard(game.board);
         game.board[move.tr][move.tc] = moving;
@@ -7494,7 +7500,12 @@
       setLog(lines);
       updateStatus();
       render();
-      if (isDark() && localMode && phase === 'select') scheduleHandoff();
+      if ((isDark() || isStratego()) && localMode && phase === 'select') {
+        // Stratego hides the board straight away; Dark Chess lingers briefly so
+        // the move is visible before the device is passed over.
+        if (isStratego()) beginHandoff();
+        else scheduleHandoff();
+      }
       startClockForTurn();
       scheduleBotMove();
     }
