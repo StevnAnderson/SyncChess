@@ -1393,9 +1393,9 @@
         <li>The line has 13 slots, one for each rank from Ace through King. A starting card is drawn from the deck and placed in its slot. If it is a Joker, it is shuffled back in and another card is drawn.</li>
         <li>On your turn, play a card into its matching slot, or spend the turn replacing a Joker in a slot with the matching card and taking the Joker into your hand. A Joker in hand can be played into any empty slot. Replacing a Joker scores no points.</li>
         <li>After playing a card, draw a replacement so your hand returns to four cards. A rank can only be played once.</li>
-        <li>Scoring: 2 points for a card outside the current line, 5 points when it lands between two cards with uneven spacing, and 7 points when the spacing is even. A Joker scores as the card for the slot it fills.</li>
+        <li>Scoring: 2 points for a card outside the current line, 4 points when it lands between two cards with uneven spacing, and 7 points when the spacing is even. A Joker scores as the card for the slot it fills.</li>
         <li>Before playing, you may discard cards that were in your hand at the start of your turn, paying 1 point each and drawing a replacement. Newly drawn cards cannot be discarded until your next turn.</li>
-        <li>Your turn ends when you play a card. If you discard all four cards you started the turn with and still cannot play, your turn also ends.</li>
+        <li>Your turn ends when you play a card. If none of the cards you started the turn with can be played, the game discards them automatically (1 point each, drawing replacements) and your turn ends.</li>
         <li>The game ends once all 13 slots are filled. The highest score wins.</li>
       </ul>
     </div>
@@ -4253,6 +4253,29 @@
       return card;
     }
 
+    function ranklineDiscardStartCard(player, card) {
+      player.hand = player.hand.filter(candidate => candidate.id !== card.id);
+      player.score -= 1;
+      const replacement = ranklineDrawToHand(player);
+      game.logLines.push(`${player.name} discarded ${ranklineCardLabel(card)} (-1 point)${replacement ? ' and drew a replacement' : ''}.`);
+    }
+
+    // A player holding no playable card has to discard their whole starting hand.
+    // Do it automatically, then end the turn if the replacements are no better.
+    function ranklineAutoResolveStuck(playerId) {
+      if (!game || game.phase === 'over' || game.turn !== playerId) return false;
+      const player = ranklinePlayer(playerId);
+      if (!player || !player.hand.length || ranklinePlayableCards(playerId).length > 0) return false;
+      for (const cardId of (player.startIds || [])) {
+        if (ranklinePlayableCards(playerId).length > 0) break;
+        const card = player.hand.find(candidate => candidate.id === cardId);
+        if (card) ranklineDiscardStartCard(player, card);
+      }
+      if (ranklinePlayableCards(playerId).length > 0) return false;
+      game.logLines.push(`${player.name} has no playable card and ends their turn.`);
+      return true;
+    }
+
     // A hand card is playable if its own slot is open, if it can replace a
     // Joker in its slot, or if it is a Joker and any slot is still open.
     function ranklinePlayableCards(playerId) {
@@ -4329,10 +4352,18 @@
       const current = ranklineCurrentPlayer();
       if (current) current.startIds = [];
       if (ranklineFinishIfOver()) return;
-      game.turn = opponent(game.turn);
-      ranklineBeginTurn(game.turn);
-      game.phase = 'select';
-      phase = 'select';
+      let guard = 0;
+      while (guard++ < 64) {
+        game.turn = opponent(game.turn);
+        ranklineBeginTurn(game.turn);
+        game.phase = 'select';
+        phase = 'select';
+        if (!ranklineAutoResolveStuck(game.turn)) break;
+        // The player could not play after discarding everything, so their turn ends.
+        const player = ranklineCurrentPlayer();
+        if (player) player.startIds = [];
+        if (ranklineFinishIfOver()) return;
+      }
     }
 
     function ranklinePlayCard(playerId, cardId, slotIndex) {
@@ -4380,10 +4411,7 @@
       if (!player || !(player.startIds || []).includes(cardId)) return false;
       const card = player.hand.find(candidate => candidate.id === cardId);
       if (!card) return false;
-      player.hand = player.hand.filter(candidate => candidate.id !== cardId);
-      player.score -= 1;
-      const replacement = ranklineDrawToHand(player);
-      game.logLines.push(`${player.name} discarded ${ranklineCardLabel(card)} (-1 point)${replacement ? ' and drew a replacement' : ''}.`);
+      ranklineDiscardStartCard(player, card);
       const stillHasStartCard = player.hand.some(candidate => player.startIds.includes(candidate.id));
       if (!stillHasStartCard && ranklineCanEndTurn(playerId)) {
         game.logLines.push(`${player.name} has no playable card and ends their turn.`);
