@@ -531,16 +531,16 @@
     .rankline-player.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
     .rankline-player-line { display: flex; justify-content: space-between; gap: 0.5rem; font-weight: 700; }
     .rankline-player-note { color: var(--text-muted); font-size: 0.78rem; margin-top: 0.2rem; }
-    .rankline-track { display: flex; gap: 0.35rem; overflow-x: auto; padding: 0.65rem; margin: 0.75rem 0; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; }
-    .rankline-slot { flex: 0 0 4.15rem; min-height: 5.35rem; padding: 0.35rem 0.2rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.25rem; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.12); border-radius: 7px; color: var(--text-main); }
+    .rankline-track { display: flex; flex-wrap: nowrap; align-items: stretch; gap: clamp(0.1rem, 0.35vw, 0.3rem); overflow: hidden; padding: clamp(0.3rem, 0.8vw, 0.6rem); margin: 0.75rem 0; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; }
+    .rankline-slot { flex: 1 1 0; min-width: 0; min-height: clamp(3.4rem, 8vw, 5.35rem); padding: 0.3rem 0.1rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.15rem; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.12); border-radius: 7px; color: var(--text-main); }
     .rankline-slot.empty { color: var(--text-muted); }
     .rankline-slot.joker { border-color: #d9ac4a; box-shadow: inset 0 0 0 1px rgba(217,172,74,0.35); }
     .rankline-slot.last { box-shadow: 0 0 0 2px var(--accent); }
     .rankline-slot.choosable { cursor: pointer; border-color: var(--accent); background: rgba(124,92,191,0.2); }
-    .rankline-slot .slot-rank { font-size: 0.62rem; letter-spacing: 0.04em; opacity: 0.8; }
-    .rankline-slot .slot-card { font-size: 1.05rem; font-weight: 800; line-height: 1.1; text-align: center; }
+    .rankline-slot .slot-rank { font-size: clamp(0.42rem, 1.4vw, 0.62rem); letter-spacing: 0.02em; opacity: 0.8; white-space: nowrap; }
+    .rankline-slot .slot-card { font-size: clamp(0.6rem, 2.2vw, 1.05rem); font-weight: 800; line-height: 1.1; text-align: center; white-space: nowrap; }
     .rankline-slot.red .slot-card { color: #ff6b7d; }
-    .rankline-slot.joker .slot-card { color: #f0c96a; font-size: 0.82rem; }
+    .rankline-slot.joker .slot-card { color: #f0c96a; }
     .rankline-hands { display: grid; gap: 0.6rem; }
     .rankline-hand-block { padding: 0.65rem; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; background: rgba(255,255,255,0.025); }
     .rankline-hand-block.current { border-color: var(--accent); }
@@ -4551,10 +4551,13 @@
         rankLabel.textContent = RANKLINE_RANKS[i];
         const cardLabel = document.createElement('span');
         cardLabel.className = 'slot-card';
-        cardLabel.textContent = entry ? ranklineCardLabel(entry.card) : '\u2014';
+        cardLabel.textContent = entry ? (entry.joker ? '\u2605' : ranklineCardLabel(entry.card)) : '\u2014';
         slot.append(rankLabel, cardLabel);
         if (entry && entry.starting) slot.title = 'Starting card';
-        if (entry && entry.joker) slot.title = 'Joker: a matching card can replace it';
+        if (entry && entry.joker) {
+          slot.title = 'Joker: a matching card can replace it';
+          cardLabel.setAttribute('aria-label', 'Joker');
+        }
         if (selectedJoker && !entry) {
           slot.classList.add('choosable');
           slot.setAttribute('role', 'button');
