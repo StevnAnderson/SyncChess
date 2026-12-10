@@ -533,6 +533,9 @@
     .rankline-slot.joker { border-color: #d9ac4a; box-shadow: inset 0 0 0 1px rgba(217,172,74,0.35); }
     .rankline-slot.last { box-shadow: 0 0 0 2px var(--accent); }
     .rankline-slot.choosable { cursor: pointer; border-color: var(--accent); background: rgba(124,92,191,0.2); }
+    .rankline-slot.seven { background: rgba(240,201,74,0.18); border-color: #e6bd4c; }
+    .rankline-slot.seven .slot-rank { color: #f0c96a; opacity: 1; }
+    .rankline-slot.seven.choosable { border-color: var(--accent); box-shadow: inset 0 0 0 1px rgba(240,201,74,0.5); }
     .rankline-slot .slot-rank { font-size: clamp(0.42rem, 1.4vw, 0.62rem); letter-spacing: 0.02em; opacity: 0.8; white-space: nowrap; }
     .rankline-slot .slot-card { font-size: clamp(0.6rem, 2.2vw, 1.05rem); font-weight: 800; line-height: 1.1; text-align: center; white-space: nowrap; }
     .rankline-slot.red .slot-card { color: #ff6b7d; }
@@ -4569,6 +4572,10 @@
         if (entry && entry.joker) slot.classList.add('joker');
         if (entry && ranklineCardIsRed(entry.card)) slot.classList.add('red');
         if (i === game.lastSlot) slot.classList.add('last');
+        if (!entry && ranklineScoreForSlot(i) === 7) {
+          slot.classList.add('seven');
+          slot.title = 'Equidistant: worth 7 points';
+        }
         const rankLabel = document.createElement('span');
         rankLabel.className = 'slot-rank';
         rankLabel.textContent = RANKLINE_RANKS[i];
