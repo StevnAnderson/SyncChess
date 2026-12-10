@@ -522,6 +522,42 @@
     .hearts-hand button.selected { outline: 3px solid var(--accent); transform: translateY(-4px); }
     .hearts-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 0.5rem; }
 
+    .board-panel.rankline-active .board { display: none; }
+    .rankline-panel { width: min(100%, 900px); }
+    .rankline-panel[hidden], .rankline-panel [hidden] { display: none; }
+    .rankline-game { background: var(--bg-color); border-radius: 10px; padding: 1rem; }
+    .rankline-players { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem; margin: 0.75rem 0; }
+    .rankline-player { padding: 0.65rem 0.75rem; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; }
+    .rankline-player.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .rankline-player-line { display: flex; justify-content: space-between; gap: 0.5rem; font-weight: 700; }
+    .rankline-player-note { color: var(--text-muted); font-size: 0.78rem; margin-top: 0.2rem; }
+    .rankline-track { display: flex; gap: 0.35rem; overflow-x: auto; padding: 0.65rem; margin: 0.75rem 0; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; }
+    .rankline-slot { flex: 0 0 4.15rem; min-height: 5.35rem; padding: 0.35rem 0.2rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.25rem; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.12); border-radius: 7px; color: var(--text-main); }
+    .rankline-slot.empty { color: var(--text-muted); }
+    .rankline-slot.joker { border-color: #d9ac4a; box-shadow: inset 0 0 0 1px rgba(217,172,74,0.35); }
+    .rankline-slot.last { box-shadow: 0 0 0 2px var(--accent); }
+    .rankline-slot.choosable { cursor: pointer; border-color: var(--accent); background: rgba(124,92,191,0.2); }
+    .rankline-slot .slot-rank { font-size: 0.62rem; letter-spacing: 0.04em; opacity: 0.8; }
+    .rankline-slot .slot-card { font-size: 1.05rem; font-weight: 800; line-height: 1.1; text-align: center; }
+    .rankline-slot.red .slot-card { color: #ff6b7d; }
+    .rankline-slot.joker .slot-card { color: #f0c96a; font-size: 0.82rem; }
+    .rankline-hands { display: grid; gap: 0.6rem; }
+    .rankline-hand-block { padding: 0.65rem; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; background: rgba(255,255,255,0.025); }
+    .rankline-hand-block.current { border-color: var(--accent); }
+    .rankline-hand-head { display: flex; justify-content: space-between; gap: 0.5rem; font-weight: 700; margin-bottom: 0.45rem; }
+    .rankline-hand { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+    .rankline-card-wrap { display: flex; flex-direction: column; gap: 0.18rem; align-items: stretch; }
+    .rankline-card { min-width: 3.65rem; padding: 0.55rem 0.45rem; background: #f2e7c9; border: 1px solid #d7c8a7; border-radius: 6px; color: #171725; font-weight: 800; font-size: 1rem; }
+    .rankline-card.red { color: #bc2339; }
+    .rankline-card.joker { background: #2d2a45; border-color: #d9ac4a; color: #f0c96a; font-size: 0.82rem; }
+    .rankline-card.playable { box-shadow: 0 0 0 2px var(--accent); }
+    .rankline-card:disabled { opacity: 0.45; cursor: default; }
+    .rankline-discard { padding: 0.18rem 0.3rem; font-size: 0.6rem; font-weight: 700; border-radius: 4px; border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.06); color: var(--text-muted); cursor: pointer; }
+    .rankline-discard:hover { color: var(--text-main); border-color: var(--accent); }
+    .rankline-log { max-height: 8.5rem; overflow-y: auto; margin-top: 0.75rem; padding: 0.6rem 0.75rem; background: rgba(0,0,0,0.18); border-radius: 7px; font-size: 0.8rem; color: var(--text-muted); line-height: 1.45; }
+    .rankline-log p { margin: 0 0 0.2rem; }
+    .rankline-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+
     .board.four .piece.b {
       color: #5aa9ff;
       text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 1px #000;
@@ -1078,6 +1114,17 @@
           <div class="hearts-actions" id="hearts-actions"></div>
         </section>
       </div>
+      <div class="rankline-panel" id="rankline-panel" hidden>
+        <section class="rankline-game" id="rankline-game">
+          <div class="nr-player-title"><span id="rankline-round-label">Rankline</span><span id="rankline-deck-count"></span></div>
+          <div class="nr-status" id="rankline-status"></div>
+          <div class="rankline-players" id="rankline-players"></div>
+          <div class="rankline-track" id="rankline-track"></div>
+          <div class="rankline-hands" id="rankline-hands"></div>
+          <div class="rankline-log" id="rankline-log"></div>
+          <div class="rankline-actions" id="rankline-actions"></div>
+        </section>
+      </div>
       <div class="no-repeats-panel" id="no-repeats-panel" hidden>
         <section class="nr-lobby nr-section" id="nr-lobby" hidden>
           <h2>No Repeats Lobby</h2>
@@ -1182,6 +1229,7 @@
         <li>Whenever a piece captures another piece, it gains Remorse and cannot capture again until the debuff is removed.</li>
         <li>A piece loses Remorse when it ends two consecutive turns of its controller adjacent (orthogonally or diagonally) to a friendly Bishop.</li>
         <li>At the end of each of your turns, every Remorse piece next to one of your Bishops counts that turn. If a Remorse piece is not next to a friendly Bishop at the end of one of your turns, its count resets.</li>
+        <li>A Bishop clears its own Remorse if it stays on the same square for one of your turns.</li>
         <li>Pieces with Remorse show a red <strong>R</strong> badge, and the move log reports when one is resting beside a Bishop or recovers.</li>
         <li>A piece with Remorse can still move and be captured normally, but it cannot capture and does not give check.</li>
       </ul>
@@ -1209,6 +1257,7 @@
         <li>To castle, select your King and then click one of your Rooks on the back row. If the squares between them are empty, the King moves beside the Rook and the Rook jumps to the King&rsquo;s other side.</li>
         <li>When the King and Rook are adjacent, clicking the Rook while the King is selected swaps their positions.</li>
         <li>There is no check or checkmate. You may move into check, and capturing the enemy King wins immediately.</li>
+        <li>In Sync mode, both players lock in a move before the turn resolves. Pieces move one square at a time and can collide with or intercept each other. If both Kings are captured on the same turn, the game is a draw.</li>
       </ul>
     </div>
 
@@ -1342,6 +1391,20 @@
       </ul>
     </div>
 
+    <div class="rules-panel" id="rules-rankline" hidden>
+      <h2>How Rankline Works</h2>
+      <ul>
+        <li>Rankline is a two-player card game played with a 56-card deck: the usual 52 cards plus four Jokers. Both hands are dealt face up with four cards each.</li>
+        <li>The line has 13 slots, one for each rank from Ace through King. A starting card is drawn from the deck and placed in its slot. If it is a Joker, it is shuffled back in and another card is drawn.</li>
+        <li>On your turn, play a card into its matching slot, or spend the turn replacing a Joker in a slot with the matching card and taking the Joker into your hand. A Joker in hand can be played into any empty slot. Replacing a Joker scores no points.</li>
+        <li>After playing a card, draw a replacement so your hand returns to four cards. A rank can only be played once.</li>
+        <li>Scoring: 2 points for a card outside the current line, 5 points when it lands between two cards with uneven spacing, and 7 points when the spacing is even. A Joker scores as the card for the slot it fills.</li>
+        <li>Before playing, you may discard cards that were in your hand at the start of your turn, paying 1 point each and drawing a replacement. Newly drawn cards cannot be discarded until your next turn.</li>
+        <li>Your turn ends when you play a card. If you discard all four cards you started the turn with and still cannot play, your turn also ends.</li>
+        <li>The game ends once all 13 slots are filled. The highest score wins.</li>
+      </ul>
+    </div>
+
     <div class="rules-panel" id="rules-four" hidden>
       <h2>How 4P Chess Works</h2>
       <ul>
@@ -1451,9 +1514,12 @@
         { id: 'remorse', name: 'Remorse Chess' }, { id: 'stratego', name: 'Stratego Chess' },
         { id: 'sync', name: 'Sync Chess' }
       ] },
+      { name: 'Card', games: [
+        { id: 'hearts', name: 'Hearts' }, { id: 'norepeats', name: 'No Repeats' }, { id: 'rankline', name: 'Rankline' }
+      ] },
       { name: 'Other Games', games: [
         { id: 'amazons', name: 'Amazons' }, { id: 'cats', name: 'Cats and Dogs' },
-        { id: 'hearts', name: 'Hearts' }, { id: 'norepeats', name: 'No Repeats' }, { id: 'pferde', name: 'Pferdeappel' }, { id: 'rowcall', name: 'Row Call' },
+        { id: 'pferde', name: 'Pferdeappel' }, { id: 'rowcall', name: 'Row Call' },
         { id: 'teeko', name: 'Teeko' }
       ] }
     ];
@@ -1489,7 +1555,8 @@
       threecheck: document.getElementById('rules-threecheck'),
       amazons: document.getElementById('rules-amazons'), pferde: document.getElementById('rules-pferde'),
       cats: document.getElementById('rules-cats'), rowcall: document.getElementById('rules-rowcall'),
-      norepeats: document.getElementById('rules-norepeats'), hearts: document.getElementById('rules-hearts')
+      norepeats: document.getElementById('rules-norepeats'), hearts: document.getElementById('rules-hearts'),
+      rankline: document.getElementById('rules-rankline')
     };
     const handoffEl = document.getElementById('handoff');
     const handoffTitleEl = document.getElementById('handoff-title');
@@ -1510,6 +1577,16 @@
     const heartsPassLabelEl = document.getElementById('hearts-pass-label');
     const heartsAllowSpectatorsEl = document.getElementById('hearts-allow-spectators');
     const heartsPlayBtnEl = document.getElementById('hearts-play-btn');
+    const ranklinePanelEl = document.getElementById('rankline-panel');
+    const ranklineGameEl = document.getElementById('rankline-game');
+    const ranklineStatusEl = document.getElementById('rankline-status');
+    const ranklineRoundLabelEl = document.getElementById('rankline-round-label');
+    const ranklineDeckCountEl = document.getElementById('rankline-deck-count');
+    const ranklinePlayersEl = document.getElementById('rankline-players');
+    const ranklineTrackEl = document.getElementById('rankline-track');
+    const ranklineHandsEl = document.getElementById('rankline-hands');
+    const ranklineLogEl = document.getElementById('rankline-log');
+    const ranklineActionsEl = document.getElementById('rankline-actions');
     const noRepeatsLobbyEl = document.getElementById('nr-lobby');
     const noRepeatsGameEl = document.getElementById('nr-game');
     const noRepeatsLobbyCountEl = document.getElementById('nr-lobby-count');
@@ -1577,6 +1654,8 @@
     let selectedDrop = null;
     let selectedDuckMove = null;
     let deployType = null;
+    let ranklineSelectedJokerId = null;
+    let ranklineAwaitingAction = false;
     let awaitingHostState = false;
     let authoritativeVersion = 0;
     let lastAuthoritativeVersion = 0;
@@ -1675,6 +1754,7 @@
     const isRowCall = () => gameKind === 'rowcall';
     const isNoRepeats = () => gameKind === 'norepeats';
     const isHearts = () => gameKind === 'hearts';
+    const isRankline = () => gameKind === 'rankline';
     const isTeeko = () => gameKind === 'teeko';
     const botsAllowed = () => localMode && gameKind === 'chess';
     const botActive = () => botsAllowed() && !isSimultaneous() && botSeats.size > 0;
@@ -1875,6 +1955,10 @@
     }
 
     function newGame(controls = null) {
+      if (isRankline()) {
+        newRanklineGame();
+        return;
+      }
       if (isHearts()) {
         newHeartsLocalGame();
         return;
@@ -2281,6 +2365,9 @@
     function strategoViewColor() {
       if (!game || spectatorMode) return null;
       if (game.stage === 'deploy') return localMode ? game.deployColor : myColor;
+      // Sync play has no single active turn: local pass & play tracks the
+      // player currently choosing through myColor.
+      if (isSimultaneous()) return myColor;
       return localMode ? game.turn : myColor;
     }
 
@@ -2465,6 +2552,7 @@
       phase = 'select';
       selected = null;
       deployType = null;
+      pending = { w: null, b: null };
       handoff = false;
       handoffEl.hidden = true;
       game.lastMoves = [];
@@ -3396,7 +3484,8 @@
     }
 
     function renderNoRepeats() {
-      panelEl.classList.remove('hearts-active');
+      panelEl.classList.remove('hearts-active', 'rankline-active');
+      ranklinePanelEl.hidden = true;
       heartsPanelEl.hidden = true;
       panelEl.classList.add('no-repeats-active');
       rowCallLayoutEl.classList.remove('active', 'choosing-line');
@@ -4007,7 +4096,8 @@
     }
 
     function heartsRender(viewerId, isSpectator = false) {
-      panelEl.classList.remove('no-repeats-active');
+      panelEl.classList.remove('no-repeats-active', 'rankline-active');
+      ranklinePanelEl.hidden = true;
       panelEl.classList.add('hearts-active');
       noRepeatsPanelEl.hidden = true;
       heartsPanelEl.hidden = false; heartsLobbyEl.hidden = !!game; heartsGameEl.hidden = !game;
@@ -4093,6 +4183,540 @@
         const player = game.players.find(candidate => candidate.id === game.currentPlayerId);
         setStatus(player && heartsControlPlayerId() === player.id ? 'Your turn · Play a card' : `${player ? player.name : 'A player'} to play`);
       }
+    }
+
+    // ---------------------------------------------------------------------
+    // Rankline (a Portau-style two-player card game)
+    // ---------------------------------------------------------------------
+    const RANKLINE_SUITS = [
+      { id: 's', symbol: '\u2660', red: false },
+      { id: 'h', symbol: '\u2665', red: true },
+      { id: 'd', symbol: '\u2666', red: true },
+      { id: 'c', symbol: '\u2663', red: false }
+    ];
+    const RANKLINE_RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+
+    function ranklineShuffle(cards) {
+      for (let i = cards.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [cards[i], cards[j]] = [cards[j], cards[i]];
+      }
+      return cards;
+    }
+
+    function ranklineMakeDeck() {
+      const deck = [];
+      let id = 0;
+      for (const suit of RANKLINE_SUITS) {
+        for (let rank = 1; rank <= 13; rank++) {
+          deck.push({ id: `rl${id++}`, suit: suit.id, rank, joker: false });
+        }
+      }
+      for (let i = 0; i < 4; i++) deck.push({ id: `rlj${id++}`, suit: null, rank: null, joker: true });
+      return deck;
+    }
+
+    function ranklineCardLabel(card) {
+      if (!card) return '';
+      if (card.joker) return 'Joker';
+      const suit = RANKLINE_SUITS.find(candidate => candidate.id === card.suit);
+      return `${RANKLINE_RANKS[card.rank - 1]}${suit ? suit.symbol : ''}`;
+    }
+
+    function ranklineCardIsRed(card) {
+      if (!card || card.joker) return false;
+      const suit = RANKLINE_SUITS.find(candidate => candidate.id === card.suit);
+      return !!(suit && suit.red);
+    }
+
+    function ranklinePlayer(playerId) {
+      return game ? game.players.find(player => player.id === playerId) : null;
+    }
+
+    function ranklinePlayerName(playerId) {
+      const player = ranklinePlayer(playerId);
+      if (player) return player.name;
+      return SIDE[playerId] || playerId;
+    }
+
+    function ranklineCurrentPlayer() {
+      return game ? ranklinePlayer(game.turn) : null;
+    }
+
+    function ranklineBeginTurn(playerId) {
+      const player = ranklinePlayer(playerId);
+      if (player) player.startIds = player.hand.map(card => card.id);
+    }
+
+    function ranklineDraw() {
+      return game && game.deck.length ? game.deck.pop() : null;
+    }
+
+    function ranklineDrawToHand(player) {
+      const card = ranklineDraw();
+      if (card && player) player.hand.push(card);
+      return card;
+    }
+
+    // A hand card is playable if its own slot is open, if it can replace a
+    // Joker in its slot, or if it is a Joker and any slot is still open.
+    function ranklinePlayableCards(playerId) {
+      const player = ranklinePlayer(playerId);
+      if (!game || !player) return [];
+      const openSlot = game.line.some(entry => !entry);
+      const playable = [];
+      for (const card of player.hand) {
+        if (card.joker) {
+          if (openSlot) playable.push({ card, slot: null, kind: 'joker' });
+          continue;
+        }
+        const slot = card.rank - 1;
+        const entry = game.line[slot];
+        if (!entry) playable.push({ card, slot, kind: 'play' });
+        else if (entry.joker) playable.push({ card, slot, kind: 'swap' });
+      }
+      return playable;
+    }
+
+    function ranklineScoreForSlot(slotIndex) {
+      if (!game || slotIndex < 0 || slotIndex >= game.line.length) return 0;
+      let left = -1;
+      let right = -1;
+      for (let i = slotIndex - 1; i >= 0; i--) {
+        if (game.line[i]) { left = i; break; }
+      }
+      for (let i = slotIndex + 1; i < game.line.length; i++) {
+        if (game.line[i]) { right = i; break; }
+      }
+      if (left < 0 || right < 0) return 2;
+      const leftGap = slotIndex - left;
+      const rightGap = right - slotIndex;
+      return leftGap === rightGap ? 7 : 5;
+    }
+
+    function ranklineCanEndTurn(playerId) {
+      return ranklinePlayableCards(playerId).length === 0;
+    }
+
+    // Start-of-turn cards must be discarded before a stuck turn can end.
+    function ranklineHasStartCards(playerId) {
+      const player = ranklinePlayer(playerId);
+      if (!player) return false;
+      return (player.startIds || []).some(id => player.hand.some(card => card.id === id));
+    }
+
+    function ranklineSetResult(suffix = '') {
+      const [first, second] = game.players;
+      if (first.score === second.score) game.result = `Rankline - Draw${suffix}`;
+      else {
+        const winner = first.score > second.score ? first : second;
+        game.result = `Rankline - ${winner.name} Wins${suffix}`;
+      }
+      game.logLines.push(game.result);
+      game.phase = 'over';
+      phase = 'over';
+    }
+
+    function ranklineFinishIfOver() {
+      if (!game || game.phase === 'over') return !!game && game.phase === 'over';
+      if (game.line.every(Boolean)) {
+        ranklineSetResult();
+        return true;
+      }
+      if (!game.deck.length && game.players.every(player => ranklinePlayableCards(player.id).length === 0)) {
+        ranklineSetResult(' (Deck Exhausted)');
+        return true;
+      }
+      return false;
+    }
+
+    function ranklineAdvanceTurn() {
+      const current = ranklineCurrentPlayer();
+      if (current) current.startIds = [];
+      if (ranklineFinishIfOver()) return;
+      game.turn = opponent(game.turn);
+      ranklineBeginTurn(game.turn);
+      game.phase = 'select';
+      phase = 'select';
+    }
+
+    function ranklinePlayCard(playerId, cardId, slotIndex) {
+      if (!game || game.phase === 'over' || game.turn !== playerId) return false;
+      const player = ranklinePlayer(playerId);
+      if (!player) return false;
+      const card = player.hand.find(candidate => candidate.id === cardId);
+      if (!card || !Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= game.line.length) return false;
+      const entry = game.line[slotIndex];
+      if (card.joker) {
+        if (entry) return false;
+        const points = ranklineScoreForSlot(slotIndex);
+        game.line[slotIndex] = { card, playerId, joker: true, starting: false };
+        player.hand = player.hand.filter(candidate => candidate.id !== cardId);
+        ranklineDrawToHand(player);
+        player.score += points;
+        game.lastSlot = slotIndex;
+        game.logLines.push(`${player.name} played a Joker as ${RANKLINE_RANKS[slotIndex]} (+${points}).`);
+      } else {
+        if (slotIndex !== card.rank - 1) return false;
+        if (!entry) {
+          const points = ranklineScoreForSlot(slotIndex);
+          game.line[slotIndex] = { card, playerId, joker: false, starting: false };
+          player.hand = player.hand.filter(candidate => candidate.id !== cardId);
+          ranklineDrawToHand(player);
+          player.score += points;
+          game.lastSlot = slotIndex;
+          game.logLines.push(`${player.name} played ${ranklineCardLabel(card)} on ${RANKLINE_RANKS[slotIndex]} (+${points}).`);
+        } else if (entry.joker) {
+          const jokerCard = entry.card;
+          game.line[slotIndex] = { card, playerId, joker: false, starting: false };
+          player.hand = player.hand.filter(candidate => candidate.id !== cardId);
+          player.hand.push(jokerCard);
+          game.lastSlot = slotIndex;
+          game.logLines.push(`${player.name} replaced the Joker on ${RANKLINE_RANKS[slotIndex]} with ${ranklineCardLabel(card)} and took the Joker (no points).`);
+        } else return false;
+      }
+      ranklineAdvanceTurn();
+      return true;
+    }
+
+    function ranklineDiscardCard(playerId, cardId) {
+      if (!game || game.phase === 'over' || game.turn !== playerId) return false;
+      const player = ranklinePlayer(playerId);
+      if (!player || !(player.startIds || []).includes(cardId)) return false;
+      const card = player.hand.find(candidate => candidate.id === cardId);
+      if (!card) return false;
+      player.hand = player.hand.filter(candidate => candidate.id !== cardId);
+      player.score -= 1;
+      const replacement = ranklineDrawToHand(player);
+      game.logLines.push(`${player.name} discarded ${ranklineCardLabel(card)} (-1 point)${replacement ? ' and drew a replacement' : ''}.`);
+      const stillHasStartCard = player.hand.some(candidate => player.startIds.includes(candidate.id));
+      if (!stillHasStartCard && ranklineCanEndTurn(playerId)) {
+        game.logLines.push(`${player.name} has no playable card and ends their turn.`);
+        ranklineAdvanceTurn();
+      }
+      return true;
+    }
+
+    function ranklineEndTurn(playerId) {
+      if (!game || game.phase === 'over' || game.turn !== playerId) return false;
+      if (!ranklineCanEndTurn(playerId)) return false;
+      if (ranklineHasStartCards(playerId)) return false;
+      game.logLines.push(`${ranklinePlayerName(playerId)} has no playable card and ends their turn.`);
+      ranklineAdvanceTurn();
+      return true;
+    }
+
+    function ranklineApplyAction(playerId, action) {
+      if (!game || !action || game.phase === 'over' || game.turn !== playerId) return false;
+      if (action.type === 'play') return ranklinePlayCard(playerId, action.cardId, action.slot);
+      if (action.type === 'discard') return ranklineDiscardCard(playerId, action.cardId);
+      if (action.type === 'end') return ranklineEndTurn(playerId);
+      return false;
+    }
+
+    function newRanklineGame() {
+      ranklineSelectedJokerId = null;
+      ranklineAwaitingAction = false;
+      const names = localMode ? ['Player 1', 'Player 2'] : ['Host', 'Guest'];
+      const deck = ranklineShuffle(ranklineMakeDeck());
+      const players = [
+        { id: 'w', name: names[0], score: 0, hand: [], startIds: [] },
+        { id: 'b', name: names[1], score: 0, hand: [], startIds: [] }
+      ];
+      game = {
+        players, deck, line: Array(13).fill(null), turn: 'w', phase: 'select', result: null,
+        logLines: [], lastSlot: null, board: [], captured: { w: [], b: [] }, lastMoves: [],
+        history: [], castling: { wK: false, wQ: false, bK: false, bQ: false },
+        enPassant: [], checks: { w: 0, b: 0 }, clock: null
+      };
+      for (const player of players) {
+        for (let i = 0; i < 4; i++) ranklineDrawToHand(player);
+      }
+      let start = ranklineDraw();
+      let reshuffled = false;
+      while (start && start.joker) {
+        deck.push(start);
+        ranklineShuffle(deck);
+        start = ranklineDraw();
+        reshuffled = true;
+      }
+      if (start) {
+        game.line[start.rank - 1] = { card: start, playerId: null, joker: false, starting: true };
+        game.lastSlot = start.rank - 1;
+      }
+      ranklineBeginTurn('w');
+      game.logLines.push(`${players[0].name} and ${players[1].name} each draw four cards.`);
+      if (start) {
+        game.logLines.push(`${ranklineCardLabel(start)} starts the line on ${RANKLINE_RANKS[start.rank - 1]}${reshuffled ? ' after a Joker was reshuffled' : ''}.`);
+      }
+      phase = 'select';
+      render();
+      updateStatus();
+    }
+
+    function ranklineSendState() {
+      if (localMode || myColor !== 'w' || !game || !conn || !conn.open) return;
+      send({ type: 'rankline-state', snapshot: makeSpectatorSnapshot() });
+      broadcastTwoPlayerSnapshot();
+    }
+
+    function ranklineApplyState(snapshot) {
+      if (!snapshot || !snapshot.game) return;
+      setGameKind(GAMES.some(candidate => candidate.id === snapshot.kind) ? snapshot.kind : 'rankline');
+      game = restoreNetworkCopy(snapshot.game);
+      if (!Array.isArray(game.deck)) game.deck = [];
+      phase = snapshot.phase === 'over' || game.phase === 'over' ? 'over' : 'select';
+      game.phase = phase;
+      localMode = false;
+      spectatorMode = false;
+      ranklineAwaitingAction = false;
+      ranklineSelectedJokerId = null;
+      panelEl.hidden = false;
+      updateStatus();
+      render();
+    }
+
+    function ranklineResign(color, incoming = false) {
+      if (!game || phase === 'over') return;
+      const winner = opponent(color);
+      game.result = `Rankline - ${ranklinePlayerName(winner)} Wins (Resignation)`;
+      game.logLines.push(`${ranklinePlayerName(color)} resigned.`, game.result);
+      game.phase = 'over';
+      phase = 'over';
+      ranklineSelectedJokerId = null;
+      render();
+      updateStatus();
+      if (!localMode && myColor === 'w') ranklineSendState();
+    }
+
+    function ranklinePerformAction(action) {
+      if (!game || phase === 'over' || spectatorMode) return;
+      const playerId = localMode ? game.turn : myColor;
+      if (!localMode && game.turn !== myColor) return;
+      if (!localMode && myColor === 'b') {
+        if (ranklineAwaitingAction || !conn || !conn.open) return;
+        ranklineAwaitingAction = true;
+        ranklineSelectedJokerId = null;
+        send({ type: 'rankline-action', action });
+        render();
+        updateStatus();
+        return;
+      }
+      ranklineApplyAction(playerId, action);
+      ranklineSelectedJokerId = null;
+      render();
+      updateStatus();
+      if (!localMode && myColor === 'w') ranklineSendState();
+    }
+
+    function ranklineStatusText() {
+      if (!game) {
+        if (!localMode && myColor === 'w' && twoPlayerRoomCode) return `Game Code: ${twoPlayerRoomCode}`;
+        return 'Waiting for Rankline to start';
+      }
+      if (phase === 'over') return game.result || 'Rankline over';
+      const name = ranklinePlayerName(game.turn);
+      if (spectatorMode) return `Spectating \u00B7 ${name} to play`;
+      if (localMode) return `${name}'s turn \u00B7 Play or discard a card`;
+      if (ranklineAwaitingAction) return 'Waiting for host...';
+      if (game.turn === myColor) {
+        return ranklineSelectedJokerId ? 'Choose an empty slot for the Joker' : 'Your turn \u00B7 Play or discard a card';
+      }
+      return `Waiting for ${name}...`;
+    }
+
+    function ranklineUpdateStatus() {
+      setStatus(ranklineStatusText());
+    }
+
+    function ranklineRenderTrack(canAct, viewerId) {
+      const selectedJoker = canAct && viewerId === game.turn
+        ? (ranklinePlayer(viewerId)?.hand || []).find(card => card.id === ranklineSelectedJokerId && card.joker)
+        : null;
+      if (ranklineSelectedJokerId && !selectedJoker) ranklineSelectedJokerId = null;
+      const matchingCardForSlot = slotIndex => {
+        if (!canAct || viewerId !== game.turn) return null;
+        return (ranklinePlayer(viewerId)?.hand || []).find(card => !card.joker && card.rank - 1 === slotIndex) || null;
+      };
+      for (let i = 0; i < 13; i++) {
+        const entry = game.line[i];
+        const slot = document.createElement('div');
+        slot.className = 'rankline-slot';
+        if (!entry) slot.classList.add('empty');
+        if (entry && entry.joker) slot.classList.add('joker');
+        if (entry && ranklineCardIsRed(entry.card)) slot.classList.add('red');
+        if (i === game.lastSlot) slot.classList.add('last');
+        const rankLabel = document.createElement('span');
+        rankLabel.className = 'slot-rank';
+        rankLabel.textContent = RANKLINE_RANKS[i];
+        const cardLabel = document.createElement('span');
+        cardLabel.className = 'slot-card';
+        cardLabel.textContent = entry ? ranklineCardLabel(entry.card) : '\u2014';
+        slot.append(rankLabel, cardLabel);
+        if (entry && entry.starting) slot.title = 'Starting card';
+        if (entry && entry.joker) slot.title = 'Joker: a matching card can replace it';
+        if (selectedJoker && !entry) {
+          slot.classList.add('choosable');
+          slot.setAttribute('role', 'button');
+          slot.tabIndex = 0;
+          const playJoker = () => ranklinePerformAction({ type: 'play', cardId: selectedJoker.id, slot: i });
+          slot.addEventListener('click', playJoker);
+          slot.addEventListener('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); playJoker(); }
+          });
+        } else if (entry && entry.joker) {
+          const matching = matchingCardForSlot(i);
+          if (matching) {
+            slot.classList.add('choosable');
+            slot.setAttribute('role', 'button');
+            slot.tabIndex = 0;
+            slot.title = `Replace this Joker with ${ranklineCardLabel(matching)}`;
+            const swap = () => ranklinePerformAction({ type: 'play', cardId: matching.id, slot: i });
+            slot.addEventListener('click', swap);
+            slot.addEventListener('keydown', event => {
+              if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); swap(); }
+            });
+          }
+        }
+        ranklineTrackEl.appendChild(slot);
+      }
+    }
+
+    function ranklineRenderHands(canAct, viewerId) {
+      for (const player of game.players) {
+        const block = document.createElement('div');
+        block.className = 'rankline-hand-block';
+        if (player.id === game.turn) block.classList.add('current');
+        const head = document.createElement('div');
+        head.className = 'rankline-hand-head';
+        const name = document.createElement('span');
+        name.textContent = player.name;
+        const note = document.createElement('span');
+        note.textContent = `${player.score} points \u00B7 ${player.hand.length} cards`;
+        head.append(name, note);
+        block.appendChild(head);
+        const hand = document.createElement('div');
+        hand.className = 'rankline-hand';
+        const controllable = canAct && !spectatorMode && player.id === viewerId && game.turn === player.id;
+        const playable = controllable ? ranklinePlayableCards(player.id) : [];
+        for (const card of player.hand) {
+          const wrap = document.createElement('div');
+          wrap.className = 'rankline-card-wrap';
+          const option = playable.find(candidate => candidate.card.id === card.id);
+          if (controllable) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'rankline-card';
+            if (ranklineCardIsRed(card)) button.classList.add('red');
+            if (card.joker) button.classList.add('joker');
+            if (option) button.classList.add('playable');
+            if (ranklineSelectedJokerId === card.id) button.classList.add('playable');
+            button.textContent = ranklineCardLabel(card);
+            button.disabled = !option;
+            button.addEventListener('click', () => {
+              if (card.joker) {
+                ranklineSelectedJokerId = ranklineSelectedJokerId === card.id ? null : card.id;
+                render();
+                updateStatus();
+              } else {
+                ranklinePerformAction({ type: 'play', cardId: card.id, slot: card.rank - 1 });
+              }
+            });
+            wrap.appendChild(button);
+            if ((player.startIds || []).includes(card.id)) {
+              const discard = document.createElement('button');
+              discard.type = 'button';
+              discard.className = 'rankline-discard';
+              discard.textContent = '-1 discard';
+              discard.title = 'Discard this card and draw a replacement (costs 1 point)';
+              discard.addEventListener('click', () => ranklinePerformAction({ type: 'discard', cardId: card.id }));
+              wrap.appendChild(discard);
+            }
+          } else {
+            const span = document.createElement('span');
+            span.className = 'rankline-card';
+            if (ranklineCardIsRed(card)) span.classList.add('red');
+            if (card.joker) span.classList.add('joker');
+            span.textContent = ranklineCardLabel(card);
+            wrap.appendChild(span);
+          }
+          hand.appendChild(wrap);
+        }
+        block.appendChild(hand);
+        ranklineHandsEl.appendChild(block);
+      }
+    }
+
+    function renderRankline() {
+      panelEl.hidden = false;
+      panelEl.classList.remove('no-repeats-active', 'hearts-active');
+      panelEl.classList.add('rankline-active');
+      heartsPanelEl.hidden = true;
+      noRepeatsPanelEl.hidden = true;
+      ranklinePanelEl.hidden = false;
+      ranklineGameEl.hidden = false;
+      fourPanelEl.hidden = true;
+      rowCallLayoutEl.classList.remove('active', 'choosing-line');
+      boardEl.hidden = true;
+      logEl.hidden = true;
+      capturedEl.w.hidden = true;
+      capturedEl.b.hidden = true;
+      clockBarEl.hidden = true;
+      reviewBtnEl.hidden = true;
+      reviewBarEl.hidden = true;
+      ranklineRoundLabelEl.textContent = 'Rankline';
+      ranklineStatusEl.textContent = ranklineStatusText();
+      ranklinePlayersEl.innerHTML = '';
+      ranklineTrackEl.innerHTML = '';
+      ranklineHandsEl.innerHTML = '';
+      ranklineLogEl.innerHTML = '';
+      ranklineActionsEl.innerHTML = '';
+      if (!game) {
+        ranklineDeckCountEl.textContent = '';
+        ranklineStatusEl.textContent = ranklineStatusText();
+        extraControlsEl.hidden = true;
+        updateRematchControls();
+        return;
+      }
+      const deckCount = Number.isInteger(game.deckCount) ? game.deckCount : (game.deck ? game.deck.length : 0);
+      ranklineDeckCountEl.textContent = `${deckCount} in deck`;
+      for (const player of game.players) {
+        const row = document.createElement('div');
+        row.className = 'rankline-player';
+        if (player.id === game.turn && phase !== 'over') row.classList.add('current');
+        const line = document.createElement('div');
+        line.className = 'rankline-player-line';
+        const name = document.createElement('span');
+        name.textContent = player.name;
+        const score = document.createElement('span');
+        score.textContent = `${player.score} points`;
+        line.append(name, score);
+        const note = document.createElement('div');
+        note.className = 'rankline-player-note';
+        note.textContent = player.id === game.turn && phase !== 'over' ? 'Current turn' : `${player.hand.length} cards in hand`;
+        row.append(line, note);
+        ranklinePlayersEl.appendChild(row);
+      }
+      const viewerId = localMode ? game.turn : myColor;
+      const canAct = !spectatorMode && phase === 'select' && !ranklineAwaitingAction &&
+        (localMode || game.turn === myColor);
+      ranklineRenderTrack(canAct, viewerId);
+      ranklineRenderHands(canAct, viewerId);
+      if (canAct && game.turn === viewerId && !ranklineHasStartCards(viewerId) && ranklineCanEndTurn(viewerId)) {
+        const end = document.createElement('button');
+        end.type = 'button';
+        end.className = 'btn';
+        end.textContent = 'End Turn';
+        end.addEventListener('click', () => ranklinePerformAction({ type: 'end' }));
+        ranklineActionsEl.appendChild(end);
+      }
+      for (const line of (game.logLines || []).slice(-14)) {
+        const p = document.createElement('p');
+        p.textContent = line;
+        ranklineLogEl.appendChild(p);
+      }
+      updateRematchControls();
+      updateTwoPlayerResignControl();
     }
 
     function renderRowCall() {
@@ -6192,13 +6816,22 @@
     }
 
     // Runs at the end of one player's turn. Returns log lines for changes.
-    function applyRemorseUpkeep(color) {
+    function applyRemorseUpkeep(color, previousBoard = null) {
       const notes = [];
       if (!isRemorse() || !game) return notes;
       for (let r = 0; r < 8; r++) {
         for (let c = 0; c < 8; c++) {
           const piece = game.board[r][c];
           if (!piece || piece.c !== color || !piece.remorse) continue;
+          // A Bishop that stayed on its square for the whole turn shakes off
+          // its own Remorse, even without another friendly Bishop nearby.
+          if (piece.t === 'b' && previousBoard && previousBoard[r][c] &&
+              previousBoard[r][c].id === piece.id) {
+            piece.remorse = false;
+            piece.remorseTurns = 0;
+            notes.push(`${SIDE[color]}'s Bishop recovered from Remorse by staying put.`);
+            continue;
+          }
           if (friendlyBishopAdjacent(game.board, r, c, color)) {
             piece.remorseTurns = (piece.remorseTurns || 0) + 1;
             if (piece.remorseTurns >= 2) {
@@ -6464,19 +7097,47 @@
       const kingCaptures = new Set();
       const movers = [];
       const selectedDuckSquares = isDuck() ? selections.map(sel => sel.duckTo).filter(Boolean) : [];
+      const stratego = isStratego();
+      // Stratego castling and swaps are custom move objects. Express the King
+      // as an ordinary mover and send the Rook along as a same-colour companion
+      // so the shared collision engine can resolve both sides at once.
+      const normalized = selections.map(sel => {
+        if (!sel) return sel;
+        if (stratego && sel.strategoCastle) return { ...sel, tr: sel.kingTo[0], tc: sel.kingTo[1] };
+        return sel;
+      });
+      const companions = selections.map(sel => {
+        if (!stratego || !sel) return [];
+        if (sel.strategoSwap) return [{ from: [sel.tr, sel.tc], to: [sel.fr, sel.fc] }];
+        if (sel.strategoCastle) return [{ from: sel.rookFrom, to: sel.rookTo }];
+        return [];
+      });
 
-      for (const sel of selections) {
+      for (let i = 0; i < selections.length; i++) {
+        const sel = selections[i];
         const piece = board[sel.fr][sel.fc];
-        const duckImpact = isDuck() ? stopMoveBeforeDuck(board, sel, selectedDuckSquares) : { move: sel, stopped: false };
+        const duckImpact = isDuck()
+          ? stopMoveBeforeDuck(board, normalized[i], selectedDuckSquares)
+          : { move: normalized[i], stopped: false };
         const travelMove = duckImpact.move;
         const path = travelMove ? buildPath(travelMove, piece) : [];
+        const custom = stratego && (sel.strategoSwap || sel.strategoCastle);
         movers.push({
           piece, color: piece.c, sel, main: true,
           pos: [sel.fr, sel.fc], path, idx: 0,
           alive: true, done: !path.length,
-          targetsPiece: !!(travelMove && board[travelMove.tr][travelMove.tc]),
+          targetsPiece: !custom && !!(travelMove && board[travelMove.tr][travelMove.tc]),
           duckStopped: duckImpact.stopped
         });
+        for (const companion of companions[i]) {
+          const companionPiece = board[companion.from[0]][companion.from[1]];
+          if (!companionPiece) continue;
+          movers.push({
+            piece: companionPiece, color: piece.c, sel, main: false,
+            pos: [...companion.from], path: [[...companion.to]], idx: 0,
+            alive: true, done: false, targetsPiece: false
+          });
+        }
         if (sel.castle && !duckImpact.stopped) {
           const rookFrom = sel.castle === 'K' ? 7 : 0;
           const rookTo = sel.castle === 'K' ? 5 : 3;
@@ -6491,12 +7152,18 @@
       const mainOf = color => movers.find(m => m.main && m.color === color);
       const delayed = { w: mainOf('w').piece.delayed, b: mainOf('b').piece.delayed };
       const startTogether = delayed.w === delayed.b;
-      const sameDestination = selections[0].tr === selections[1].tr && selections[0].tc === selections[1].tc;
+      const sameDestination = normalized[0] && normalized[1] &&
+        normalized[0].tr === normalized[1].tr && normalized[0].tc === normalized[1].tc;
       const isWaiting = m => !startTogether && delayed[m.color] &&
         movers.some(o => o.color !== m.color && o.alive && !o.done);
       const isFinal = m => m.idx === m.path.length - 1;
-      const label = m => `${SIDE[m.color]}'s ${NAMES[m.piece.t]}`;
-      const pieceLabel = p => `${SIDE[p.c]}'s ${NAMES[p.t]}`;
+      // Stratego hides piece types, so its sync log must stay anonymous.
+      const label = m => stratego
+        ? `${SIDE[m.color]}'s piece`
+        : `${SIDE[m.color]}'s ${NAMES[m.piece.t]}`;
+      const pieceLabel = p => stratego
+        ? `${SIDE[p.c]}'s piece`
+        : `${SIDE[p.c]}'s ${NAMES[p.t]}`;
       const moverAt = sq => movers.find(m => m.alive && sameSquare(m.pos, sq));
 
       for (const m of movers) {
@@ -6536,9 +7203,9 @@
       };
 
       // Two pieces each target the other's square: both are captured instead of trading places.
-      const mutual = () => selections.every((a, i) => {
-        const b = selections[1 - i];
-        return a.tr === b.fr && a.tc === b.fc;
+      const mutual = () => normalized.every((a, i) => {
+        const b = normalized[1 - i];
+        return a && b && a.tr === b.fr && a.tc === b.fc;
       });
       if (startTogether && mutual() && !movers.some(m => m.main && m.duckStopped)) {
         const mw = mainOf('w'), mb = mainOf('b');
@@ -6574,7 +7241,9 @@
               } else if (isFinal(a) !== isFinal(b)) {
                 const passer = isFinal(a) ? b : a;
                 const blocker = isFinal(a) ? a : b;
-                events.push(`${label(blocker)} intercepted ${label(passer)} on ${squareName(an)}: the ${NAMES[blocker.piece.t]} is taken and the ${NAMES[passer.piece.t]} stops there.`);
+                events.push(stratego
+                  ? `${label(blocker)} intercepted ${label(passer)} on ${squareName(an)}: the intercepting piece is taken and the moving piece stops there.`
+                  : `${label(blocker)} intercepted ${label(passer)} on ${squareName(an)}: the ${NAMES[blocker.piece.t]} is taken and the ${NAMES[passer.piece.t]} stops there.`);
                 removeMover(blocker);
                 capture(passer, blocker.piece, an);
                 captured.pop();
@@ -6614,10 +7283,14 @@
             const fromType = m.piece.t;
             capture(m, target, sq);
             if (isFinal(m)) {
-              events.push(`${SIDE[m.color]}'s ${NAMES[fromType]} captured ${pieceLabel(target)} on ${squareName(sq)}.`);
+              events.push(stratego
+                ? `${label(m)} captured ${pieceLabel(target)} on ${squareName(sq)}.`
+                : `${SIDE[m.color]}'s ${NAMES[fromType]} captured ${pieceLabel(target)} on ${squareName(sq)}.`);
               place(m, sq);
             } else {
-              events.push(`${pieceLabel(target)} intercepted ${SIDE[m.color]}'s ${NAMES[fromType]} on ${squareName(sq)}: the ${NAMES[target.t]} is taken and the ${NAMES[fromType]} stops there.`);
+              events.push(stratego
+                ? `${pieceLabel(target)} intercepted ${label(m)} on ${squareName(sq)}: the intercepting piece is taken and the moving piece stops there.`
+                : `${pieceLabel(target)} intercepted ${SIDE[m.color]}'s ${NAMES[fromType]} on ${squareName(sq)}: the ${NAMES[target.t]} is taken and the ${NAMES[fromType]} stops there.`);
               place(m, sq);
               m.done = true;
             }
@@ -6640,14 +7313,18 @@
               }
               const fromType = m.piece.t;
               capture(m, v, [vr, vc]);
-              events.push(`${SIDE[m.color]}'s ${NAMES[fromType]} captured ${pieceLabel(v)} en passant.`);
+              events.push(stratego
+                ? `${label(m)} captured ${pieceLabel(v)} en passant.`
+                : `${SIDE[m.color]}'s ${NAMES[fromType]} captured ${pieceLabel(v)} en passant.`);
             } else {
               events.push(`${label(m)} missed: the en passant target already moved.`);
             }
           }
           if (m.done && m.alive && m.piece.t === 'p' && (m.pos[0] === 0 || m.pos[0] === 7)) {
             m.piece.t = m.sel.promo || 'q';
-            events.push(`${SIDE[m.color]}'s Pawn promoted to a ${NAMES[m.piece.t]}.`);
+            events.push(stratego
+              ? `${SIDE[m.color]} promoted a Pawn.`
+              : `${SIDE[m.color]}'s Pawn promoted to a ${NAMES[m.piece.t]}.`);
           }
         }
 
@@ -6697,6 +7374,7 @@
         ? !pending[myColor]
         : localMode || game.turn === myColor;
       const show = !!game && !entry && phase === 'select' && !spectatorMode && !awaitingHostState &&
+        !(isRankline() && ranklineAwaitingAction) &&
         (localMode || !!conn) && canAct && !(botActive() && botSeats.has(game.turn));
       extraControlsEl.hidden = !show;
       resignBtnEl.hidden = !show;
@@ -6750,12 +7428,22 @@
       const color = isSimultaneous() ? myColor : game.turn;
       if (!localMode && color !== myColor) return;
       if (!localMode && !conn) return;
-      if (!confirm(`${SIDE[color]} resign?`)) return;
+      const resignLabel = isRankline() ? ranklinePlayerName(color) : SIDE[color];
+      if (!confirm(`${resignLabel} resign?`)) return;
+      if (isRankline()) {
+        if (!localMode) send({ type: 'resign', color });
+        ranklineResign(color);
+        return;
+      }
       if (!localMode) send({ type: 'resign', color });
       finishTwoPlayerResignation(color);
     }
 
     function updateStatus() {
+      if (isRankline()) {
+        ranklineUpdateStatus();
+        return;
+      }
       if (isHearts()) {
         heartsUpdateStatus();
         return;
@@ -7080,7 +7768,7 @@
       if (localMode) {
         if (myColor === 'w') {
           myColor = 'b';
-          if (isDark()) {
+          if (isDark() || isStratego()) {
             beginHandoff();
           } else {
             darkView = 'b';
@@ -7467,7 +8155,7 @@
       game.turn = opponent(moving.c);
       darkView = moving.c;
       addIncrement(moving.c);
-      const remorseNotes = isRemorse() ? applyRemorseUpkeep(moving.c) : [];
+      const remorseNotes = isRemorse() ? applyRemorseUpkeep(moving.c, before) : [];
 
       if (isKingHill()) {
         const king = findKing(board, moving.c);
@@ -7553,7 +8241,10 @@
 
     function resolveTurn() {
       const selections = [pending.w, pending.b];
-      const notation = `White: ${moveText(game.board, pending.w)}   Black: ${moveText(game.board, pending.b)}`;
+      const notationText = move => isStratego()
+        ? strategoMoveText(game.board, move)
+        : moveText(game.board, move);
+      const notation = `White: ${notationText(pending.w)}   Black: ${notationText(pending.b)}`;
       const before = game.board;
       const result = isCrazyhouse() && selections.some(move => move.drop)
         ? simulateCrazyhouseDrops(game, selections)
@@ -7658,7 +8349,7 @@
       playMoveSound(result.captured.length > 0);
 
       const remorseNotes = isRemorse()
-        ? [...applyRemorseUpkeep('w'), ...applyRemorseUpkeep('b')]
+        ? [...applyRemorseUpkeep('w', before), ...applyRemorseUpkeep('b', before)]
         : [];
       const lines = [notation, ...result.events, ...remorseNotes];
       if (isPromotion() && result.kingCaptures && result.kingCaptures.size) {
@@ -7682,7 +8373,9 @@
       }
       const delayedPieces = [...result.capturers].filter(p => board.some(row => row.includes(p)));
       if (delayedPieces.length) {
-        lines.push(delayedPieces.map(p => `${SIDE[p.c]}'s ${NAMES[p.t]}`).join(' and ') + ' will be Delayed next turn.');
+        lines.push(delayedPieces.map(p => isStratego()
+          ? `${SIDE[p.c]}'s piece`
+          : `${SIDE[p.c]}'s ${NAMES[p.t]}`).join(' and ') + ' will be Delayed next turn.');
       }
 
       const outcome = positionResult(board);
@@ -7705,7 +8398,7 @@
       }
       updateStatus();
       render();
-      if (phase === 'select' && isDark() && localMode) beginHandoff();
+      if (phase === 'select' && (isDark() || isStratego()) && localMode) beginHandoff();
       else startClockForTurn();
       if (!localMode && isCrazyhouse() && myColor === 'w') {
         sendAuthoritativeSnapshot();
@@ -7756,6 +8449,12 @@
     }
 
     function render() {
+      if (isRankline()) {
+        renderRankline();
+        return;
+      }
+      ranklinePanelEl.hidden = true;
+      panelEl.classList.remove('rankline-active');
       if (isHearts()) {
         heartsRender();
         return;
@@ -7987,9 +8686,15 @@
     }
 
     function makeSpectatorSnapshot() {
+      const gameCopy = networkCopy(game);
+      if (isRankline() && gameCopy && game) {
+        // Rankline is host-authoritative; the deck order stays on the host.
+        gameCopy.deckCount = game.deck.length;
+        gameCopy.deck = [];
+      }
       return {
         kind: gameKind, simultaneous: isSimultaneous(), memory: isMemory(), phase,
-        game: networkCopy(game), pending: networkCopy(pending)
+        game: gameCopy, pending: networkCopy(pending)
       };
     }
 
@@ -8142,12 +8847,13 @@
     }
 
     function restartTwoPlayerRematch() {
-      const controls = game.clock.controls;
+      const controls = game.clock ? game.clock.controls : null;
       const message = { type: 'rematch-start', kind: gameKind, controls, simultaneous: isSimultaneous(), memory: isMemory() };
       twoPlayerRematchRequests = new Set();
       send(message);
       newGame(controls);
       if (isCrazyhouse() && !localMode && myColor === 'w') sendAuthoritativeSnapshot();
+      if (isRankline()) ranklineSendState();
       broadcastTwoPlayerSnapshot();
     }
 
@@ -8190,7 +8896,7 @@
     function requestRematch() {
       if (!game || phase !== 'over' || spectatorMode) return;
       if (localMode) {
-        const controls = game.clock.controls;
+        const controls = game.clock ? game.clock.controls : null;
         if (isFour()) newFourGame(controls);
         else newGame(controls);
         return;
@@ -8278,11 +8984,14 @@
       fourPanelEl.hidden = true;
       noRepeatsPanelEl.hidden = true;
       heartsPanelEl.hidden = true;
+      ranklinePanelEl.hidden = true;
+      ranklineSelectedJokerId = null;
+      ranklineAwaitingAction = false;
       extraControlsEl.hidden = true;
       clockBarEl.hidden = true;
       capturedEl.w.hidden = false;
       capturedEl.b.hidden = false;
-      panelEl.classList.remove('hearts-active', 'no-repeats-active');
+      panelEl.classList.remove('hearts-active', 'no-repeats-active', 'rankline-active');
       boardEl.classList.remove('four');
       boardEl.classList.remove('teeko');
     }
@@ -8499,7 +9208,17 @@
         } else if (msg.type === 'timeout') {
           if (myColor === 'b' || spectatorMode) finishNetworkTimeout(msg.color);
         } else if (msg.type === 'resign' && game && !spectatorMode && msg.color === opponent(myColor)) {
-          finishTwoPlayerResignation(msg.color, true);
+          if (isRankline()) ranklineResign(msg.color, true);
+          else finishTwoPlayerResignation(msg.color, true);
+        } else if (msg.type === 'rankline-action') {
+          if (isRankline() && !localMode && myColor === 'w' && game) {
+            ranklineApplyAction('b', msg.action || {});
+            render();
+            updateStatus();
+            ranklineSendState();
+          }
+        } else if (msg.type === 'rankline-state') {
+          ranklineApplyState(msg.snapshot);
         } else if (msg.type === 'hearts-spectator-offer') {
           if (confirm('This game is full. Would you like to spectate?')) {
             heartsNetwork = { role: 'joining', playerId: null, roster: [], connection: c, awaitingAction: false };
@@ -8758,6 +9477,7 @@
       p.on('open', () => {
         setStatus(`Game Code: ${code}`);
         logEl.textContent = '';
+        render();
       });
       p.on('connection', c => {
         const isResume = !!game && phase !== 'over' && !!c.metadata &&
@@ -8795,6 +9515,7 @@
             c.send({ type: 'start', kind: gameKind, controls, simultaneous: isSimultaneous(), memory: isMemory(), roomCode: code, resumeToken: twoPlayerResumeToken });
             newGame(controls);
             if (isCrazyhouse()) sendAuthoritativeSnapshot();
+            if (isRankline()) ranklineSendState();
           }
         });
       });
@@ -8866,7 +9587,23 @@
       pendingAction = action;
       const noRepeatsLocal = isNoRepeats() && action === 'local';
       const heartsLocal = isHearts() && action === 'local';
+      const ranklineModal = isRankline();
       noRepeatsLocalPlayersEl.hidden = !noRepeatsLocal;
+      if (ranklineModal) {
+        timePresetsEl.hidden = true;
+        timeFieldsEl.hidden = true;
+        timeFieldsEl.innerHTML = '';
+        timeTitleEl.textContent = 'Rankline';
+        timeHelpEl.textContent = action === 'host'
+          ? 'Start a two-player game. Both hands are revealed.'
+          : 'Play a two-player pass-and-play game. Both hands are revealed.';
+        syncModeOptionEl.hidden = true;
+        memoryModeOptionEl.hidden = true;
+        spectatorsOptionEl.hidden = action !== 'host';
+        allowSpectatorsInputEl.checked = false;
+        timeModalEl.hidden = false;
+        return;
+      }
       timePresetsEl.hidden = noRepeatsLocal || heartsLocal;
       timeFieldsEl.hidden = noRepeatsLocal || heartsLocal;
       if (noRepeatsLocal || heartsLocal) {
@@ -8935,7 +9672,7 @@
         timeFieldsEl.appendChild(row);
       }
       timeTitleEl.textContent = 'Time Control';
-      const noSimultaneous = isTeeko() || isAmazons() || isPferde() || isCats() || isRowCall() || isStratego();
+      const noSimultaneous = isTeeko() || isAmazons() || isPferde() || isCats() || isRowCall();
       const noMemory = isTeeko() || isAmazons() || isPferde() || isCats() || isRowCall() || isStratego();
       syncModeOptionEl.hidden = gameKind === 'sync' || noSimultaneous;
       memoryModeOptionEl.hidden = gameKind === 'memory' || noMemory;
@@ -9064,7 +9801,10 @@
       fourPanelEl.hidden = true;
       noRepeatsPanelEl.hidden = true;
       heartsPanelEl.hidden = true;
-      panelEl.classList.remove('hearts-active', 'no-repeats-active');
+      ranklinePanelEl.hidden = true;
+      ranklineSelectedJokerId = null;
+      ranklineAwaitingAction = false;
+      panelEl.classList.remove('hearts-active', 'no-repeats-active', 'rankline-active');
       boardEl.hidden = false;
       extraControlsEl.hidden = true;
       clockBarEl.hidden = true;
@@ -9194,9 +9934,9 @@
           })
           .map(row => row.dataset.color))
         : new Set();
-      simultaneousMode = gameKind === 'sync' || (!isTeeko() && !isAmazons() && !isPferde() && !isCats() && !isRowCall() && !isNoRepeats() && !isStratego() && syncModeInputEl.checked);
+      simultaneousMode = gameKind === 'sync' || (!isTeeko() && !isAmazons() && !isPferde() && !isCats() && !isRowCall() && !isNoRepeats() && !isRankline() && syncModeInputEl.checked);
       if (chosenBots.size) simultaneousMode = false;
-      memoryMode = gameKind !== 'memory' && !isTeeko() && !isAmazons() && !isPferde() && !isCats() && !isRowCall() && !isNoRepeats() && !isStratego() && memoryModeInputEl.checked;
+      memoryMode = gameKind !== 'memory' && !isTeeko() && !isAmazons() && !isPferde() && !isCats() && !isRowCall() && !isNoRepeats() && !isStratego() && !isRankline() && memoryModeInputEl.checked;
       botSeats = chosenBots;
       timeModalEl.hidden = true;
       pendingAction = null;
