@@ -1398,7 +1398,8 @@
         <li>After playing a card, draw a replacement so your hand returns to four cards. A rank can only be played once.</li>
         <li>Scoring: 2 points for a card outside the current line, 4 points when it lands between two cards with uneven spacing, and 7 points when the spacing is even. A Joker scores as the card for the slot it fills.</li>
         <li>Before playing, you may discard cards that were in your hand at the start of your turn, paying 1 point each and drawing a replacement. Newly drawn cards cannot be discarded until your next turn.</li>
-        <li>Your turn ends when you play a card. If none of the cards you started the turn with can be played, the game discards them automatically (1 point each, drawing replacements) and your turn ends.</li>
+        <li>If you discard every card you started the turn with and still cannot play, you may discard your whole hand (1 point per card) to draw a fresh hand.</li>
+        <li>Your turn ends when you play a card, or when you have run out of cards and cannot play.</li>
         <li>The game ends once all 13 slots are filled. The highest score wins.</li>
       </ul>
     </div>
@@ -1754,7 +1755,7 @@
     const isHearts = () => gameKind === 'hearts';
     const isRankline = () => gameKind === 'rankline';
     const isTeeko = () => gameKind === 'teeko';
-    const botsAllowed = () => localMode && gameKind === 'chess';
+    const botsAllowed = () => localMode && (gameKind === 'chess' || gameKind === 'rankline');
     const botActive = () => botsAllowed() && !isSimultaneous() && botSeats.size > 0;
 
     function clearBotMove() {
@@ -1778,6 +1779,12 @@
         botMoveTimer = null;
         if (token !== botToken) return;
         if (!botActive() || !game || phase !== 'select' || !botSeats.has(game.turn)) return;
+        if (isRankline()) {
+          const action = chooseRanklineBotAction(game, game.turn);
+          if (!action) return;
+          ranklinePerformAction(action);
+          return;
+        }
         const move = chooseBotMove(game, game.turn);
         if (!move) return;
         lockIn(move, move.promo || 'q');
@@ -4243,7 +4250,9 @@
 
     function ranklineBeginTurn(playerId) {
       const player = ranklinePlayer(playerId);
-      if (player) player.startIds = player.hand.map(card => card.id);
+      if (!player) return;
+      player.startIds = player.hand.map(card => card.id);
+      player.discardAllUsed = false;
     }
 
     function ranklineDraw() {
@@ -4261,22 +4270,6 @@
       player.score -= 1;
       const replacement = ranklineDrawToHand(player);
       game.logLines.push(`${player.name} discarded ${ranklineCardLabel(card)} (-1 point)${replacement ? ' and drew a replacement' : ''}.`);
-    }
-
-    // A player holding no playable card has to discard their whole starting hand.
-    // Do it automatically, then end the turn if the replacements are no better.
-    function ranklineAutoResolveStuck(playerId) {
-      if (!game || game.phase === 'over' || game.turn !== playerId) return false;
-      const player = ranklinePlayer(playerId);
-      if (!player || !player.hand.length || ranklinePlayableCards(playerId).length > 0) return false;
-      for (const cardId of (player.startIds || [])) {
-        if (ranklinePlayableCards(playerId).length > 0) break;
-        const card = player.hand.find(candidate => candidate.id === cardId);
-        if (card) ranklineDiscardStartCard(player, card);
-      }
-      if (ranklinePlayableCards(playerId).length > 0) return false;
-      game.logLines.push(`${player.name} has no playable card and ends their turn.`);
-      return true;
     }
 
     // A hand card is playable if its own slot is open, if it can replace a
@@ -4355,18 +4348,10 @@
       const current = ranklineCurrentPlayer();
       if (current) current.startIds = [];
       if (ranklineFinishIfOver()) return;
-      let guard = 0;
-      while (guard++ < 64) {
-        game.turn = opponent(game.turn);
-        ranklineBeginTurn(game.turn);
-        game.phase = 'select';
-        phase = 'select';
-        if (!ranklineAutoResolveStuck(game.turn)) break;
-        // The player could not play after discarding everything, so their turn ends.
-        const player = ranklineCurrentPlayer();
-        if (player) player.startIds = [];
-        if (ranklineFinishIfOver()) return;
-      }
+      game.turn = opponent(game.turn);
+      ranklineBeginTurn(game.turn);
+      game.phase = 'select';
+      phase = 'select';
     }
 
     function ranklinePlayCard(playerId, cardId, slotIndex) {
@@ -4415,11 +4400,30 @@
       const card = player.hand.find(candidate => candidate.id === cardId);
       if (!card) return false;
       ranklineDiscardStartCard(player, card);
-      const stillHasStartCard = player.hand.some(candidate => player.startIds.includes(candidate.id));
-      if (!stillHasStartCard && ranklineCanEndTurn(playerId)) {
-        game.logLines.push(`${player.name} has no playable card and ends their turn.`);
-        ranklineAdvanceTurn();
-      }
+      return true;
+    }
+
+    function ranklineCanDiscardAll(playerId) {
+      const player = ranklinePlayer(playerId);
+      if (!game || !player || game.phase === 'over' || game.turn !== playerId) return false;
+      if (player.discardAllUsed) return false;
+      if (ranklineHasStartCards(playerId)) return false;
+      if (ranklinePlayableCards(playerId).length > 0) return false;
+      return player.hand.length > 0;
+    }
+
+    function ranklineDiscardAll(playerId) {
+      if (!ranklineCanDiscardAll(playerId)) return false;
+      const player = ranklinePlayer(playerId);
+      const count = player.hand.length;
+      const discarded = player.hand.map(card => ranklineCardLabel(card)).join(', ');
+      player.score -= count;
+      player.hand = [];
+      for (let i = 0; i < count; i++) ranklineDrawToHand(player);
+      player.startIds = [];
+      player.discardAllUsed = true;
+      game.logLines.push(`${player.name} discarded all cards (${discarded}) (-${count} point${count === 1 ? '' : 's'}) and drew a new hand.`);
+      ranklineFinishIfOver();
       return true;
     }
 
@@ -4436,18 +4440,359 @@
       if (!game || !action || game.phase === 'over' || game.turn !== playerId) return false;
       if (action.type === 'play') return ranklinePlayCard(playerId, action.cardId, action.slot);
       if (action.type === 'discard') return ranklineDiscardCard(playerId, action.cardId);
+      if (action.type === 'discard-all') return ranklineDiscardAll(playerId);
       if (action.type === 'end') return ranklineEndTurn(playerId);
       return false;
     }
 
+    // ---- Rankline bot (four-turn lookahead) ----
+    // The search runs on a plain cloned state so it never touches the live game.
+    // Both hands and the line are public, but the deck order is hidden, so the
+    // clone's deck is shuffled before searching rather than being peeked at.
+    function ranklineCloneState(source) {
+      return {
+        deck: source.deck.map(card => ({ ...card })),
+        line: source.line.map(entry => entry && {
+          card: { ...entry.card }, playerId: entry.playerId, joker: entry.joker, starting: entry.starting
+        }),
+        players: source.players.map(player => ({
+          id: player.id, name: player.name, score: player.score,
+          hand: player.hand.map(card => ({ ...card })),
+          startIds: (player.startIds || []).slice(),
+          discardAllUsed: !!player.discardAllUsed
+        })),
+        turn: source.turn
+      };
+    }
+
+    function ranklineStatePlayer(state, playerId) {
+      return state.players.find(player => player.id === playerId);
+    }
+
+    function ranklineStateDraw(state) {
+      return state.deck.length ? state.deck.pop() : null;
+    }
+
+    function ranklineStatePlayable(state, playerId) {
+      const player = ranklineStatePlayer(state, playerId);
+      if (!player) return [];
+      const openSlot = state.line.some(entry => !entry);
+      const playable = [];
+      for (const card of player.hand) {
+        if (card.joker) {
+          if (openSlot) playable.push({ card, slot: null, kind: 'joker' });
+          continue;
+        }
+        const slot = card.rank - 1;
+        const entry = state.line[slot];
+        if (!entry) playable.push({ card, slot, kind: 'play' });
+        else if (entry.joker) playable.push({ card, slot, kind: 'swap' });
+      }
+      return playable;
+    }
+
+    function ranklineStateScoreForSlot(state, slotIndex) {
+      let left = -1;
+      let right = -1;
+      for (let i = slotIndex - 1; i >= 0; i--) if (state.line[i]) { left = i; break; }
+      for (let i = slotIndex + 1; i < state.line.length; i++) if (state.line[i]) { right = i; break; }
+      if (left < 0 || right < 0) return 2;
+      return slotIndex - left === right - slotIndex ? 7 : 4;
+    }
+
+    function ranklineStateHasStartCards(state, playerId) {
+      const player = ranklineStatePlayer(state, playerId);
+      if (!player) return false;
+      return (player.startIds || []).some(id => player.hand.some(card => card.id === id));
+    }
+
+    function ranklineStateCanDiscardAll(state, playerId) {
+      const player = ranklineStatePlayer(state, playerId);
+      if (!player || player.discardAllUsed) return false;
+      if (ranklineStateHasStartCards(state, playerId)) return false;
+      if (ranklineStatePlayable(state, playerId).length > 0) return false;
+      return player.hand.length > 0;
+    }
+
+    function ranklineStateDiscard(state, playerId, cardId) {
+      const player = ranklineStatePlayer(state, playerId);
+      if (!player || !(player.startIds || []).includes(cardId)) return false;
+      if (!player.hand.some(card => card.id === cardId)) return false;
+      player.hand = player.hand.filter(card => card.id !== cardId);
+      player.score -= 1;
+      const replacement = ranklineStateDraw(state);
+      if (replacement) player.hand.push(replacement);
+      return true;
+    }
+
+    function ranklineStateDiscardAll(state, playerId) {
+      if (!ranklineStateCanDiscardAll(state, playerId)) return false;
+      const player = ranklineStatePlayer(state, playerId);
+      const count = player.hand.length;
+      player.score -= count;
+      player.hand = [];
+      for (let i = 0; i < count; i++) {
+        const replacement = ranklineStateDraw(state);
+        if (replacement) player.hand.push(replacement);
+      }
+      player.startIds = [];
+      player.discardAllUsed = true;
+      return true;
+    }
+
+    function ranklineStatePlay(state, playerId, cardId, slotIndex) {
+      const player = ranklineStatePlayer(state, playerId);
+      if (!player) return false;
+      const card = player.hand.find(candidate => candidate.id === cardId);
+      if (!card || !Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= state.line.length) return false;
+      const entry = state.line[slotIndex];
+      if (card.joker) {
+        if (entry) return false;
+        const points = ranklineStateScoreForSlot(state, slotIndex);
+        state.line[slotIndex] = { card, playerId, joker: true, starting: false };
+        player.hand = player.hand.filter(candidate => candidate.id !== cardId);
+        const replacement = ranklineStateDraw(state);
+        if (replacement) player.hand.push(replacement);
+        player.score += points;
+      } else {
+        if (slotIndex !== card.rank - 1) return false;
+        if (!entry) {
+          const points = ranklineStateScoreForSlot(state, slotIndex);
+          state.line[slotIndex] = { card, playerId, joker: false, starting: false };
+          player.hand = player.hand.filter(candidate => candidate.id !== cardId);
+          const replacement = ranklineStateDraw(state);
+          if (replacement) player.hand.push(replacement);
+          player.score += points;
+        } else if (entry.joker) {
+          const jokerCard = entry.card;
+          state.line[slotIndex] = { card, playerId, joker: false, starting: false };
+          player.hand = player.hand.filter(candidate => candidate.id !== cardId);
+          player.hand.push(jokerCard);
+        } else return false;
+      }
+      return true;
+    }
+
+    function ranklineStateAdvance(state) {
+      const current = ranklineStatePlayer(state, state.turn);
+      if (current) current.startIds = [];
+      state.turn = state.turn === 'w' ? 'b' : 'w';
+      const next = ranklineStatePlayer(state, state.turn);
+      if (next) {
+        next.startIds = next.hand.map(card => card.id);
+        next.discardAllUsed = false;
+      }
+    }
+
+    function ranklineStateOver(state) {
+      if (state.line.every(Boolean)) return true;
+      if (!state.deck.length && state.players.every(player =>
+        ranklineStatePlayable(state, player.id).length === 0)) return true;
+      return false;
+    }
+
+    // Only the highest-scoring empty slots are considered for a Joker, which
+    // keeps branching small without ignoring the big 7-point placements.
+    function ranklineStateJokerSlots(state) {
+      const empties = [];
+      for (let i = 0; i < state.line.length; i++) {
+        if (!state.line[i]) empties.push({ index: i, points: ranklineStateScoreForSlot(state, i) });
+      }
+      empties.sort((a, b) => b.points - a.points);
+      return empties.slice(0, 3).map(empty => empty.index);
+    }
+
+    function ranklineStateEvaluate(state, botId) {
+      const bot = ranklineStatePlayer(state, botId);
+      const foe = ranklineStatePlayer(state, botId === 'w' ? 'b' : 'w');
+      if (!bot || !foe) return 0;
+      const botJokers = bot.hand.filter(card => card.joker).length;
+      const foeJokers = foe.hand.filter(card => card.joker).length;
+      const botMoves = ranklineStatePlayable(state, bot.id).length;
+      const foeMoves = ranklineStatePlayable(state, foe.id).length;
+      return (bot.score - foe.score) + 0.4 * (botJokers - foeJokers) + 0.02 * (botMoves - foeMoves);
+    }
+
+    // Every way the acting player can finish a turn: discard any subset of the
+    // cards they started with, then play (which ends the turn) or, when truly
+    // stuck, discard the whole hand or end the turn. Each result hands the
+    // clock to the other player.
+    function ranklineStateTurnPlans(state) {
+      const actor = state.turn;
+      const player = ranklineStatePlayer(state, actor);
+      if (!player) return [];
+      const startInHand = (player.startIds || []).filter(id => player.hand.some(card => card.id === id));
+      const plans = [];
+      const totalMasks = 1 << startInHand.length;
+      for (let mask = 0; mask < totalMasks; mask++) {
+        const step = ranklineCloneState(state);
+        for (let i = 0; i < startInHand.length; i++) {
+          if (mask & (1 << i)) ranklineStateDiscard(step, actor, startInHand[i]);
+        }
+        const stepPlayer = ranklineStatePlayer(step, actor);
+        const playable = ranklineStatePlayable(step, actor);
+        for (const option of playable) {
+          const slots = option.kind === 'joker' ? ranklineStateJokerSlots(step) : [option.slot];
+          for (const slot of slots) {
+            const next = ranklineCloneState(step);
+            if (!ranklineStatePlay(next, actor, option.card.id, slot)) continue;
+            ranklineStateAdvance(next);
+            plans.push(next);
+          }
+        }
+        const remainingStart = (stepPlayer.startIds || []).some(id =>
+          stepPlayer.hand.some(card => card.id === id));
+        if (!playable.length && !remainingStart) {
+          const ended = ranklineCloneState(step);
+          ranklineStateAdvance(ended);
+          plans.push(ended);
+          if (ranklineStateCanDiscardAll(step, actor)) {
+            const fresh = ranklineCloneState(step);
+            ranklineStateDiscardAll(fresh, actor);
+            const freshPlayable = ranklineStatePlayable(fresh, actor);
+            if (freshPlayable.length) {
+              for (const option of freshPlayable) {
+                const slots = option.kind === 'joker' ? ranklineStateJokerSlots(fresh) : [option.slot];
+                for (const slot of slots) {
+                  const next = ranklineCloneState(fresh);
+                  if (!ranklineStatePlay(next, actor, option.card.id, slot)) continue;
+                  ranklineStateAdvance(next);
+                  plans.push(next);
+                }
+              }
+            } else {
+              const after = ranklineCloneState(fresh);
+              ranklineStateAdvance(after);
+              plans.push(after);
+            }
+          }
+        }
+      }
+      return plans;
+    }
+
+    const RANKLINE_BOT_BRANCH = 10;
+    const RANKLINE_BOT_NODE_BUDGET = 3000;
+
+    function ranklineSearch(state, depth, botId, alpha, beta, budget) {
+      budget.nodes += 1;
+      if (depth <= 0 || state.line.every(Boolean) || ranklineStateOver(state) || budget.nodes >= budget.max) {
+        return ranklineStateEvaluate(state, botId);
+      }
+      const maximizing = state.turn === botId;
+      let plans = ranklineStateTurnPlans(state);
+      if (!plans.length) return ranklineStateEvaluate(state, botId);
+      plans.sort((a, b) => ranklineStateEvaluate(b, botId) - ranklineStateEvaluate(a, botId));
+      if (plans.length > RANKLINE_BOT_BRANCH) plans = plans.slice(0, RANKLINE_BOT_BRANCH);
+      let value = maximizing ? -Infinity : Infinity;
+      for (const next of plans) {
+        const score = ranklineSearch(next, depth - 1, botId, alpha, beta, budget);
+        if (maximizing) {
+          if (score > value) value = score;
+          if (value > alpha) alpha = value;
+        } else {
+          if (score < value) value = score;
+          if (value < beta) beta = value;
+        }
+        if (beta <= alpha) break;
+      }
+      return value;
+    }
+
+    function ranklineBotFallbackAction(state, botId) {
+      const playable = ranklineStatePlayable(state, botId);
+      if (playable.length) {
+        const option = playable[0];
+        const slot = option.kind === 'joker' ? ranklineStateJokerSlots(state)[0] : option.slot;
+        return { type: 'play', cardId: option.card.id, slot };
+      }
+      const player = ranklineStatePlayer(state, botId);
+      const startCard = (player.startIds || []).find(id => player.hand.some(card => card.id === id));
+      if (startCard) return { type: 'discard', cardId: startCard };
+      if (ranklineStateCanDiscardAll(state, botId)) return { type: 'discard-all' };
+      return { type: 'end' };
+    }
+
+    // Pick the first action of the best four-turn plan. The bot is then asked
+    // again from the fresh state after each action, so it reacts to real draws.
+    function chooseRanklineBotAction(source, botId) {
+      if (!source) return null;
+      const root = ranklineCloneState(source);
+      ranklineShuffle(root.deck);
+      root.turn = botId;
+      const budget = { nodes: 0, max: RANKLINE_BOT_NODE_BUDGET };
+      const player = ranklineStatePlayer(root, botId);
+      const startInHand = (player.startIds || []).filter(id => player.hand.some(card => card.id === id));
+      let bestAction = null;
+      let bestValue = -Infinity;
+      const consider = (action, next) => {
+        const value = ranklineSearch(next, 3, botId, -Infinity, Infinity, budget);
+        if (value > bestValue) {
+          bestValue = value;
+          bestAction = action;
+        }
+      };
+      const totalMasks = 1 << startInHand.length;
+      for (let mask = 0; mask < totalMasks; mask++) {
+        const step = ranklineCloneState(root);
+        let firstDiscard = null;
+        for (let i = 0; i < startInHand.length; i++) {
+          if (mask & (1 << i) && ranklineStateDiscard(step, botId, startInHand[i]) && !firstDiscard) {
+            firstDiscard = { type: 'discard', cardId: startInHand[i] };
+          }
+        }
+        const stepPlayer = ranklineStatePlayer(step, botId);
+        const playable = ranklineStatePlayable(step, botId);
+        for (const option of playable) {
+          const slots = option.kind === 'joker' ? ranklineStateJokerSlots(step) : [option.slot];
+          for (const slot of slots) {
+            const next = ranklineCloneState(step);
+            if (!ranklineStatePlay(next, botId, option.card.id, slot)) continue;
+            ranklineStateAdvance(next);
+            consider(firstDiscard || { type: 'play', cardId: option.card.id, slot }, next);
+          }
+        }
+        const remainingStart = (stepPlayer.startIds || []).some(id =>
+          stepPlayer.hand.some(card => card.id === id));
+        if (!playable.length && !remainingStart) {
+          const ended = ranklineCloneState(step);
+          ranklineStateAdvance(ended);
+          consider(firstDiscard || { type: 'end' }, ended);
+          if (ranklineStateCanDiscardAll(step, botId)) {
+            const fresh = ranklineCloneState(step);
+            ranklineStateDiscardAll(fresh, botId);
+            const freshPlayable = ranklineStatePlayable(fresh, botId);
+            if (freshPlayable.length) {
+              for (const option of freshPlayable) {
+                const slots = option.kind === 'joker' ? ranklineStateJokerSlots(fresh) : [option.slot];
+                for (const slot of slots) {
+                  const next = ranklineCloneState(fresh);
+                  if (!ranklineStatePlay(next, botId, option.card.id, slot)) continue;
+                  ranklineStateAdvance(next);
+                  consider(firstDiscard || { type: 'discard-all' }, next);
+                }
+              }
+            } else {
+              const after = ranklineCloneState(fresh);
+              ranklineStateAdvance(after);
+              consider(firstDiscard || { type: 'discard-all' }, after);
+            }
+          }
+        }
+        if (budget.nodes >= budget.max) break;
+      }
+      return bestAction || ranklineBotFallbackAction(root, botId);
+    }
+
     function newRanklineGame() {
+      clearBotMove();
       ranklineSelectedJokerId = null;
       ranklineAwaitingAction = false;
       const names = localMode ? ['Player 1', 'Player 2'] : ['Host', 'Guest'];
       const deck = ranklineShuffle(ranklineMakeDeck());
       const players = [
-        { id: 'w', name: names[0], score: 0, hand: [], startIds: [] },
-        { id: 'b', name: names[1], score: 0, hand: [], startIds: [] }
+        { id: 'w', name: names[0], score: 0, hand: [], startIds: [], discardAllUsed: false },
+        { id: 'b', name: names[1], score: 0, hand: [], startIds: [], discardAllUsed: false }
       ];
       game = {
         players, deck, line: Array(13).fill(null), turn: 'w', phase: 'select', result: null,
@@ -4478,6 +4823,7 @@
       phase = 'select';
       render();
       updateStatus();
+      scheduleBotMove();
     }
 
     function ranklineSendState() {
@@ -4533,6 +4879,7 @@
       render();
       updateStatus();
       if (!localMode && myColor === 'w') ranklineSendState();
+      scheduleBotMove();
     }
 
     function ranklineStatusText() {
@@ -4543,6 +4890,7 @@
       if (phase === 'over') return game.result || 'Rankline over';
       const name = ranklinePlayerName(game.turn);
       if (spectatorMode) return `Spectating \u00B7 ${name} to play`;
+      if (localMode && botActive() && botSeats.has(game.turn)) return `${name} (bot) is thinking...`;
       if (localMode) return `${name}'s turn \u00B7 Play or discard a card`;
       if (ranklineAwaitingAction) return 'Waiting for host...';
       if (game.turn === myColor) {
@@ -4727,10 +5075,20 @@
       ranklineDeckCountEl.textContent = `${deckCount} in deck`;
       const viewerId = localMode ? game.turn : myColor;
       const canAct = !spectatorMode && phase === 'select' && !ranklineAwaitingAction &&
-        (localMode || game.turn === myColor);
+        (localMode || game.turn === myColor) &&
+        !(botActive() && botSeats.has(game.turn));
       ranklineRenderTrack(canAct, viewerId);
       ranklineRenderHands(canAct, viewerId);
-      if (canAct && game.turn === viewerId && !ranklineHasStartCards(viewerId) && ranklineCanEndTurn(viewerId)) {
+      if (canAct && game.turn === viewerId && ranklineCanDiscardAll(viewerId)) {
+        const discardAll = document.createElement('button');
+        discardAll.type = 'button';
+        discardAll.className = 'btn';
+        discardAll.textContent = 'Discard all cards';
+        discardAll.title = 'Discard every card in your hand (-1 point each) and draw a new hand';
+        discardAll.addEventListener('click', () => ranklinePerformAction({ type: 'discard-all' }));
+        ranklineActionsEl.appendChild(discardAll);
+      }
+      if (canAct && game.turn === viewerId && !ranklineHasStartCards(viewerId) && ranklineCanEndTurn(viewerId) && !ranklineCanDiscardAll(viewerId)) {
         const end = document.createElement('button');
         end.type = 'button';
         end.className = 'btn';
@@ -9619,16 +9977,39 @@
       noRepeatsLocalPlayersEl.hidden = !noRepeatsLocal;
       if (ranklineModal) {
         timePresetsEl.hidden = true;
-        timeFieldsEl.hidden = true;
         timeFieldsEl.innerHTML = '';
         timeTitleEl.textContent = 'Rankline';
-        timeHelpEl.textContent = action === 'host'
-          ? 'Start a two-player game. Both hands are revealed.'
-          : 'Play a two-player pass-and-play game. Both hands are revealed.';
         syncModeOptionEl.hidden = true;
         memoryModeOptionEl.hidden = true;
         spectatorsOptionEl.hidden = action !== 'host';
         allowSpectatorsInputEl.checked = false;
+        if (action === 'local') {
+          timeFieldsEl.hidden = false;
+          timeFieldsEl.classList.add('with-bots');
+          timeHelpEl.textContent = 'Play a two-player pass-and-play game. Both hands are revealed. Tick a seat to let the bot play it.';
+          for (const color of ['w', 'b']) {
+            const row = document.createElement('div');
+            row.className = 'time-row';
+            row.dataset.color = color;
+            const label = document.createElement('label');
+            label.textContent = colorName(color);
+            const botInput = document.createElement('input');
+            botInput.type = 'checkbox';
+            botInput.className = 'time-bot-input';
+            botInput.checked = botSeats.has(color);
+            botInput.title = `${colorName(color)} is played by the bot`;
+            botInput.setAttribute('aria-label', `${colorName(color)} is played by the bot`);
+            const botLabel = document.createElement('label');
+            botLabel.className = 'time-bot';
+            botLabel.appendChild(botInput);
+            row.append(label, botLabel);
+            timeFieldsEl.appendChild(row);
+          }
+        } else {
+          timeFieldsEl.hidden = true;
+          timeFieldsEl.classList.remove('with-bots');
+          timeHelpEl.textContent = 'Start a two-player game. Both hands are revealed.';
+        }
         timeModalEl.hidden = false;
         return;
       }
@@ -9747,9 +10128,12 @@
       const controls = {};
       for (const row of timeFieldsEl.querySelectorAll('.time-row[data-color]')) {
         const color = row.dataset.color;
+        const minEl = row.querySelector('.time-min');
+        const incEl = row.querySelector('.time-inc');
+        if (!minEl || !incEl) continue;
         controls[color] = {
-          minutes: Number(row.querySelector('.time-min').value),
-          increment: Number(row.querySelector('.time-inc').value)
+          minutes: Number(minEl.value),
+          increment: Number(incEl.value)
         };
       }
       return controls;
@@ -9954,7 +10338,7 @@
       }
       const controls = collectTimeControls();
       const allowSpectators = allowSpectatorsInputEl.checked;
-      const chosenBots = action === 'local' && gameKind === 'chess'
+      const chosenBots = action === 'local' && (gameKind === 'chess' || isRankline())
         ? new Set([...timeFieldsEl.querySelectorAll('.time-row[data-color]')]
           .filter(row => {
             const box = row.querySelector('.time-bot-input');
