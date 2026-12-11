@@ -530,6 +530,7 @@
     .rankline-track { display: flex; flex-wrap: nowrap; align-items: stretch; gap: clamp(0.1rem, 0.35vw, 0.3rem); overflow: hidden; padding: clamp(0.3rem, 0.8vw, 0.6rem); margin: 0.75rem 0; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; }
     .rankline-slot { flex: 1 1 0; min-width: 0; min-height: clamp(3.4rem, 8vw, 5.35rem); padding: 0.3rem 0.1rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.15rem; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.12); border-radius: 7px; color: var(--text-main); }
     .rankline-slot.empty { color: var(--text-muted); }
+    .rankline-slot.played { background: #353542; }
     .rankline-slot.joker { border-color: #d9ac4a; box-shadow: inset 0 0 0 1px rgba(217,172,74,0.35); }
     .rankline-slot.last { box-shadow: 0 0 0 2px var(--accent); }
     .rankline-slot.choosable { cursor: pointer; border-color: var(--accent); background: rgba(124,92,191,0.2); }
@@ -4917,6 +4918,7 @@
         const slot = document.createElement('div');
         slot.className = 'rankline-slot';
         if (!entry) slot.classList.add('empty');
+        else slot.classList.add('played');
         if (entry && entry.joker) slot.classList.add('joker');
         if (entry && ranklineCardIsRed(entry.card)) slot.classList.add('red');
         if (i === game.lastSlot) slot.classList.add('last');
